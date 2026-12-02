@@ -37,7 +37,6 @@
     gap: 7px 12px;
     padding: 14px 16px 12px;
     min-height: 102px;
-    background: linear-gradient(112deg, #092650, #123c7b);
     color: #fff;
     border: 0;
     box-shadow: 0 2px 8px #10294516;
@@ -92,7 +91,10 @@
     font-size: 16px;
   }
   .jobs-context-header .appearance-control select:focus-visible { outline-color: #98deff; }
-  :root[data-theme="dark"] body[data-page]:not([data-page="home"]) .workspace > header.jobs-context-header {
+  body[data-page]:not([data-page="job"]) .workspace > header.jobs-context-header {
+    background: linear-gradient(112deg, #092650, #123c7b);
+  }
+  :root[data-theme="dark"] body[data-page]:not([data-page="job"]) .workspace > header.jobs-context-header {
     background: linear-gradient(112deg, #081e34, #144d81);
   }
   body[data-page]:not([data-page="home"]):not([data-page="job"]) main {

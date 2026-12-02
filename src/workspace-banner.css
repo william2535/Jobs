@@ -19,6 +19,18 @@ body[data-page] .workspace > header.jobs-banner-app-header {
   overflow:visible;
   isolation:isolate;
 }
+/* Use the same palette and artwork for the visit without importing the
+   dashboard's height, controls or mobile spacing into the job workflow. */
+@media screen {
+  body[data-page="job"] .workspace > header.jobs-context-header {
+    isolation: isolate;
+    background: #061329;
+    color: #fff;
+  }
+  body[data-page="job"] .workspace > header.jobs-context-header :is(.eyebrow,.connection small) { color: #c9dbef; }
+  body[data-page="job"] .workspace > header.jobs-context-header .connection { color: #edf4fc; }
+  :root[data-theme="dark"] body[data-page="job"] .workspace > header.jobs-context-header { background: #000; }
+}
 .jobs-banner-atmosphere {
   position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;
   /* A bounded, static glow reaches transparency before every banner edge. */

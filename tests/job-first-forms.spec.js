@@ -68,3 +68,27 @@ test('small works without a scope asks instead of guessing a certificate', async
   await setup.getByRole('button', { name: 'Save scope' }).click();
   await expect(page.locator('.finalisation-actions h1')).toHaveText('Fire alarm remedial works record');
 });
+
+test('visit banner reuses the dark dashboard artwork without recolouring the report', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.goto('/');
+  const dashboard = page.locator('header.jobs-banner-app-header');
+  await expect(dashboard).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  const art = await dashboard.locator('.jobs-banner-traces').innerHTML();
+  await startFireJob(page, 'Maintenance');
+  const visit = page.locator('header.jobs-context-header');
+  await expect(visit).toContainText('YOUR VISIT');
+  await expect(visit).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  await expect(visit).toHaveCSS('background-image', 'none');
+  await expect(visit.locator('.jobs-banner-atmosphere')).toHaveAttribute('aria-hidden', 'true');
+  await expect(visit.locator('.jobs-banner-atmosphere')).toHaveCSS('position', 'absolute');
+  await expect(visit.locator('.jobs-banner-traces')).toBeVisible();
+  expect(await visit.locator('.jobs-banner-traces').innerHTML()).toBe(art);
+  const reportHeader = page.locator('#job-report-root .service-report-header');
+  await expect(reportHeader).toBeVisible();
+  const reportBlue = await reportHeader.evaluate(node => getComputedStyle(node).backgroundColor);
+  expect(reportBlue).not.toBe('rgb(0, 0, 0)');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(visit).toHaveCSS('background-color', 'rgb(6, 19, 41)');
+  await expect(reportHeader).toHaveCSS('background-color', reportBlue);
+});
