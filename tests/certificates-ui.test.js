@@ -107,3 +107,34 @@ test('editing a revision cannot export unsaved draft content or silently overwri
   assert.equal(exports, 0);
   assert.notEqual(job.certificates.issued[0].fields.siteName, 'Unsaved alternate site');
 });
+
+test('assigned modification draft has no template step and records a quick exception without issuing', async t => {
+  installDOM(t);
+  const job = createQuickJob(null, { discipline: 'Fire', workType: 'Small works' });
+  job.fireSmallWorksType = 'modification';
+  let saved;
+  const root = mountToolbox(t, renderCertificates({job, assignedKind: 'modification', onSave: async value => { saved = value; return true; }}));
+  assert.equal(root.querySelector('[name="certificateKind"]'), null);
+  assert.match(root.querySelector('#certificate-heading').textContent, /modification/i);
+  const row = root.querySelector('[data-fire-row]');
+  const no = row.querySelector('[data-fire-choice="No"]');
+  assert.equal(no.getAttribute('aria-pressed'), 'false');
+  click(row, '[data-fire-choice="No"]');
+  assert.equal(no.getAttribute('aria-pressed'), 'true');
+  assert.equal(row.querySelector('textarea').getAttribute('aria-required'), 'true');
+  field(row, 'textarea', 'Recorded exception, example only.');
+  submit(root, '.certificate-form');
+  await until(() => saved?.certificates.draft);
+  assert.equal(saved.certificates.draft.fields.certificateKind, 'modification');
+  assert.equal(saved.certificates.draft.fields.fireCheck0, 'No\nRecorded exception, example only.');
+  assert.deepEqual(saved.certificates.issued, []);
+  assert.equal(job.certificates, undefined);
+});
+
+test('an assignment never overwrites a previously saved draft', t => {
+  installDOM(t);
+  const job = jobWithDraft();
+  const root = mountToolbox(t, renderCertificates({job, assignedKind:'modification', onSave: async () => true}));
+  assert.equal(root.querySelector('[name="certificateKind"]').value, '');
+  assert.match(root.querySelector('[name="title"]').value, /Intruder Call out/);
+});

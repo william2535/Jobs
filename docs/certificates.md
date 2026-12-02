@@ -49,3 +49,9 @@ Snapshots contain the selected drawing and saved evidence; the drawing's origina
 ## Release 1.1.0 changes
 
 This release adds all-discipline certificate drafts, explicit review and issue, immutable supporting snapshots, retained corrections, PDF download/share and inclusion in existing job/workspace backups. It preserves the existing draft service-report, notes, maintenance and device-result workflows.
+
+### Job-first fire forms
+
+Choose the discipline and job type at the top of a new job, then save the job as usual. Quick notes without a classification are still supported. Fire Maintenance opens the existing checks through Finalisation, with saved answers, readings, asset results and defects reused in the report. Fire Small Works asks whether the visit is a system modification or a repair only. A modification gets the existing modification draft and its checks; a repair gets a remedial works report. If the scope is not known when starting a job, choose it later in Finalisation.
+
+No test result is preselected. Exception evidence and engineer review are still required where applicable. Existing certificate drafts and issued copies are not rewritten by assigning or changing a job's scope. The remedial and maintenance reports use the existing print and job pack PDF routes.

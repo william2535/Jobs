@@ -2,7 +2,7 @@
 import { renderNotesReport } from './job-notes.js';
 import { renderWorkflowReport } from './job-workflow.js';
 import { renderChecklistReport, checklistReportTitle } from './job-checklist.js';
-import { disciplineLabel, jobTypeLabel } from './job-options.js';
+import { disciplineLabel, jobTypeLabel, jobFormRoute } from './job-options.js';
 import { FIRE_SYSTEM_QUESTIONS, FIRE_EQUIPMENT_TEMPLATES, isFireMaintenanceJob } from './fire-maintenance.js';
 
 const present = value => value !== undefined && value !== null && String(value).trim() !== '';
@@ -174,9 +174,11 @@ export function renderServiceReport({ site = null, job, drawing = null }) {
   const rows = resultRows(job, drawing), cover = el('section', 'service-report-cover');
   const header = el('header', 'service-report-header');
   const title = el('div');
-  title.append(el('span', 'service-report-draft-badge', 'Draft service report'), el('h1', '', fire ? 'Fire maintenance report' : 'Job service report'));
+  const remedial = jobFormRoute(job) === 'repair';
+  const heading = fire ? 'Fire maintenance report' : remedial ? 'Fire alarm remedial works record' : 'Job service report';
+  title.append(el('span', 'service-report-draft-badge', 'Draft service report'), el('h1', '', heading));
   header.append(title, el('span', 'service-report-brand', 'JOBS')); cover.append(header);
-  paragraph(cover, fire ? 'Draft Fire maintenance report' : checklistReportTitle(job), 'service-report-document-title');
+  paragraph(cover, fire || remedial ? `Draft ${heading}` : checklistReportTitle(job), 'service-report-document-title');
   const summary = el('div', 'service-report-property');
   metadata(summary, [
     ['Property', site?.name || 'No site linked'], ['Address', site?.address], ['Client', details.client],

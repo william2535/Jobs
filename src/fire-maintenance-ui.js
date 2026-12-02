@@ -25,7 +25,6 @@ const detailsFields = [
 ];
 const hasValue = answer => answer.value !== null && answer.value !== undefined && answer.value !== '';
 const needsReason = (question, answer) => (question.explanationRequiredFor || []).includes(answer.value);
-const isResult = question => ['Pass', 'Fail', 'N/A'].every(value => question.options?.includes(value));
 const resultLabel = value => value === 'N/A' ? 'Not applicable' : value;
 const countRecorded = answers => Object.values(answers).filter(hasValue).length;
 const equipmentKind = template => template.id === 'fire-panel' ? 'panel' : 'battery';
@@ -77,12 +76,10 @@ export function renderFireMaintenance({ job, site, drawing, onSave, onDirty = ()
   }
   function questionMarkup(question, answer) {
     const recorded = hasValue(answer), required = needsReason(question, answer);
-    const choices = isResult(question);
+    const choices = question.type === 'choice';
     const control = choices
       ? `<div class="fire-check-choice" role="group" aria-label="${esc(question.label)}">${question.options.map(value => `<button type="button" data-result-value="${esc(value)}" aria-label="${esc(question.label)}: ${esc(resultLabel(value))}" aria-pressed="${answer.value === value}">${value}</button>`).join('')}</div>`
-      : question.type === 'choice'
-        ? `<select data-answer-value aria-label="${esc(question.label)}"><option value="">Not recorded</option>${question.options.map(value => `<option value="${esc(value)}"${answer.value === value ? ' selected' : ''}>${esc(value)}</option>`).join('')}</select>`
-        : `<label class="fire-check-value"><span class="sr-only">${esc(question.label)}</span><input data-answer-value aria-label="${esc(question.label)}" type="${question.type === 'number' ? 'number' : 'text'}"${question.type === 'number' ? ` step="${question.integer ? '1' : 'any'}"${question.min !== undefined ? ` min="${esc(question.min)}"` : ''} inputmode="decimal"` : ' maxlength="10000"'} value="${esc(answer.value ?? '')}">${question.unit ? `<span aria-hidden="true">${esc(question.unit)}</span>` : ''}</label>`;
+      : `<label class="fire-check-value"><span class="sr-only">${esc(question.label)}</span><input data-answer-value aria-label="${esc(question.label)}" type="${question.type === 'number' ? 'number' : 'text'}"${question.type === 'number' ? ` step="${question.integer ? '1' : 'any'}"${question.min !== undefined ? ` min="${esc(question.min)}"` : ''} inputmode="decimal"` : ' maxlength="10000"'} value="${esc(answer.value ?? '')}">${question.unit ? `<span aria-hidden="true">${esc(question.unit)}</span>` : ''}</label>`;
     return `<article class="fire-check-item" data-check-id="${esc(question.id)}"><span class="fire-check-label">${esc(question.label)}${question.unit ? ` (${esc(question.unit)})` : ''}</span><div class="fire-check-controls">${control}${choices ? `<span class="fire-check-state">${recorded ? esc(resultLabel(answer.value)) : 'Not recorded'}</span>` : ''}<button type="button" class="fire-check-clear" data-clear-answer aria-label="Clear ${esc(question.label)}"${recorded ? '' : ' hidden'}>Clear</button></div>${question.hint ? `<p class="fire-maintenance-help">${esc(question.hint)}</p>` : ''}<details class="fire-check-notes"${answer.notes || required ? ' open' : ''}><summary>${required ? 'Explanation required' : 'Notes'}</summary><label>Notes for ${esc(question.label)}<textarea data-answer-notes aria-label="Notes for ${esc(question.label)}" maxlength="10000" rows="2"${required ? ' required' : ''}>${esc(answer.notes)}</textarea></label></details></article>`;
   }
   function equipmentMarkup(item) {
@@ -127,7 +124,7 @@ export function renderFireMaintenance({ job, site, drawing, onSave, onDirty = ()
         answer.value = button.dataset.resultValue; updateAnswerRow(row, question, answer); changed();
       }; });
       const value = row.querySelector('[data-answer-value]');
-      if (value) value.addEventListener(question.type === 'choice' ? 'change' : 'input', () => {
+      if (value) value.addEventListener('input', () => {
         answer.value = value.value === '' ? null : question.type === 'number' ? Number(value.value) : value.value;
         row.querySelector('[data-clear-answer]').hidden = !hasValue(answer);
         if (question.type === 'choice') updateAnswerRow(row, question, answer);

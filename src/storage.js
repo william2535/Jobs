@@ -1,3 +1,4 @@
+import { validateFireSmallWorksType } from "./job-options.js";
 import { validateQuickDefects } from "./quick-defects.js";
 import { validateTimesheetEntries } from "./timesheets.js";
 import { validateAssetTemplates } from "./asset-library.js";
@@ -94,7 +95,7 @@ export async function loadState() {
         const library = validateQuickDefects(quickDefects.result?.value);
         const sessions = validateTimesheetEntries(unassignedTimesheets.result?.value);
         const templates = validateAssetTemplates(assetTemplates.result?.value);
-        for (const job of jobs.result) validateJobCertificates(job.certificates);
+        for (const job of jobs.result) { validateJobCertificates(job.certificates); validateFireSmallWorksType(job.fireSmallWorksType); }
         lastSeenRevision = revision.result?.value || 0;
         resolve({ sites: sites.result, jobs: jobs.result, quickDefects: library, unassignedTimesheets: sessions, assetTemplates: templates,
           officeDays: validateOfficeDays(officeDays.result?.value), officeReceipts: validateOfficeReceipts(officeReceipts.result?.value) });
@@ -120,7 +121,7 @@ export async function saveState(state) {
   const assetTemplates = state.assetTemplates === undefined ? undefined : validateAssetTemplates(state.assetTemplates);
   const officeDays = state.officeDays === undefined ? undefined : validateOfficeDays(state.officeDays);
   const officeReceipts = state.officeReceipts === undefined ? undefined : validateOfficeReceipts(state.officeReceipts);
-  for (const job of state.jobs) validateJobCertificates(job?.certificates);
+  for (const job of state.jobs) { validateJobCertificates(job?.certificates); validateFireSmallWorksType(job?.fireSmallWorksType); }
   for (const collection of [state.sites, state.jobs]) {
     if (
       collection.some(

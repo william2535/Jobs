@@ -15,12 +15,16 @@ const dateLabel = value => {
   return Number.isNaN(date.valueOf()) ? String(value) : date.toLocaleString();
 };
 
-export function renderCertificates({ job, site = null, drawing = null, onSave, onPrint, onDownload, onShare, onDirty = () => {} }) {
+export function renderCertificates({ job, site = null, drawing = null, assignedKind = '', onSave, onPrint, onDownload, onShare, onDirty = () => {} }) {
   const root = document.createElement('section');
   root.className = 'certificates-ui panel';
   root.setAttribute('aria-labelledby', 'certificate-heading');
-  let draft = job.certificates?.draft ? copy(job.certificates.draft) : null;
   const issued = job.certificates?.issued || [];
+  const assigned = Object.hasOwn(FIRE_CERTIFICATE_TEMPLATES, assignedKind) ? FIRE_CERTIFICATE_TEMPLATES[assignedKind] : null;
+  const existingDraftForDifferentForm = !!assigned && !!job.certificates?.draft && job.certificates.draft.fields.certificateKind !== assignedKind;
+  const assignedDraft = () => applyFireCertificateTemplate(createCertificateDraft(job, site, drawing), assignedKind);
+  const autoDraft = !!assigned && !job.certificates?.draft && !issued.length;
+  let draft = job.certificates?.draft ? copy(job.certificates.draft) : autoDraft ? assignedDraft() : null;
   let selectedIssue = issued.at(-1)?.id || null;
   let pending = false, disposed = false, localDirty = false, reviewing = false;
 
@@ -81,7 +85,8 @@ export function renderCertificates({ job, site = null, drawing = null, onSave, o
     return '<fieldset><legend>Fire alarm checklist</legend>'+checks.map((label,i)=>{
       const key='fireCheck'+i;
       const [result,...notes]=(draft.fields[key]||'').split('\n');
-      return '<div class="certificate-wide"><p><strong>'+esc(label)+'</strong></p><label>Result<select data-fire-check="'+key+'" data-part="result"><option value="">Not recorded</option>'+['Yes','No','N/A'].map(v=>'<option'+(v===result?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>Notes / evidence<textarea data-fire-check="'+key+'" data-part="notes" maxlength="9900">'+esc(notes.join('\n'))+'</textarea></label></div>';
+      const needsReason = result === 'No' || result === 'N/A';
+      return `<div class="certificate-wide" data-fire-row="${key}"><p><strong>${esc(label)}</strong></p><div class="certificate-quick-choices" role="group" aria-label="${esc(label)}">${['Yes', 'No', 'N/A'].map(value => `<button type="button" data-fire-choice="${value}" aria-pressed="${value === result}">${value}</button>`).join('')}<button type="button" data-fire-choice="" hidden>Clear</button></div><p data-fire-answer>${esc(result || 'Not recorded')}</p><label><span data-fire-notes-label>${needsReason ? 'Reason / evidence required' : 'Notes / evidence'}</span><textarea data-fire-check="${key}" data-part="notes" maxlength="9900" aria-required="${needsReason}">${esc(notes.join('\n'))}</textarea></label></div>`;
     }).join('')+'</fieldset>';
   };
   const batteryMarkup = () => draft.fields.certificateKind !== 'commissioning' ? '' : `<fieldset><legend>Battery capacity calculator</legend><p>Enter measured currents in amps. Calculate each PSU separately.</p><div class="certificate-fields">${[['hours','Standby hours'],['standby','Standby current (A)'],['minutes','Alarm duration (minutes)'],['alarm','Alarm current (A)'],['fitted','Fitted capacity (Ah)']].map(([key,label])=>'<label>'+label+'<input type="number" min="0" step="any" data-battery="'+key+'"></label>').join('')}<label>PSU reference<input data-battery="reference"></label></div><p data-battery-result role="status"></p><button type="button" data-battery-add>Calculate and add to evidence</button></fieldset>`;
@@ -98,7 +103,7 @@ export function renderCertificates({ job, site = null, drawing = null, onSave, o
   const editorMarkup = () => {
     if (!draft) return '';
     const sections = [...new Set(CERTIFICATE_FIELDS.map(field => field.section || 'Certificate details'))].filter(section => section !== 'Fire checklist');
-    return `<div class="certificate-draft"><div class="certificate-draft-heading"><div><h3>Certificate draft</h3><p>${draft.revisionOf ? 'Revision of an issued certificate. The earlier issue remains in history.' : 'Details start from the saved job and site. Check and edit them for this certificate.'}</p></div><span class="certificate-status-badge">DRAFT</span></div><p class="certificate-help">Fields marked * are needed before issue. You can save an incomplete draft.</p><form class="certificate-form" novalidate>${sections.map(section => `<fieldset><legend>${esc(section)}</legend><div class="certificate-fields">${CERTIFICATE_FIELDS.filter(field => (field.section || 'Certificate details') === section && (section !== 'Fire certification' || field.key === 'certificateKind' || FIRE_CERTIFICATE_TEMPLATES[draft.fields.certificateKind]?.fields.includes(field.key))).map(fieldMarkup).join('')}</div></fieldset>`).join('')}${checklistMarkup()}${batteryMarkup()}${soundMarkup()}${variationMarkup()}${appendixMarkup()}<div class="certificate-save-bar"><span class="certificate-save-state" role="status">Saved draft</span><div class="certificate-actions"><button type="submit">Save draft</button><button type="button" class="primary" data-certificate-review>Review certificate</button></div></div></form><section class="certificate-review" hidden aria-labelledby="certificate-review-heading"><div class="certificate-review-heading"><h3 id="certificate-review-heading" tabindex="-1">Review before issue</h3><button type="button" data-certificate-edit>Back to editing</button></div><div class="certificate-readiness"></div><div class="certificate-review-preview"></div><div class="certificate-confirmation"><label><input type="checkbox" data-certificate-confirm><span>I have checked the certificate details and recorded work for this visit, including any limitations and outstanding actions.</span></label><p>The engineer name is a typed declaration of this review. Jobs does not add a handwritten signature or independent approval.</p><button type="button" class="primary" data-certificate-issue disabled>Issue certificate</button></div></section><button type="button" class="text-button certificate-discard" data-certificate-discard>Discard this draft</button></div>`;
+    return `<div class="certificate-draft"><div class="certificate-draft-heading"><div><h3>Certificate draft</h3><p>${draft.revisionOf ? 'Revision of an issued certificate. The earlier issue remains in history.' : 'Details start from the saved job and site. Check and edit them for this certificate.'}</p></div><span class="certificate-status-badge">DRAFT</span></div><p class="certificate-help">Fields marked * are needed before issue. You can save an incomplete draft.</p><form class="certificate-form" novalidate>${sections.map(section => `<fieldset><legend>${esc(section)}</legend><div class="certificate-fields">${CERTIFICATE_FIELDS.filter(field => (field.section || 'Certificate details') === section && (section !== 'Fire certification' || (field.key === 'certificateKind' && (!assigned || draft.fields.certificateKind !== assignedKind)) || FIRE_CERTIFICATE_TEMPLATES[draft.fields.certificateKind]?.fields.includes(field.key))).map(fieldMarkup).join('')}</div></fieldset>`).join('')}${checklistMarkup()}${batteryMarkup()}${soundMarkup()}${variationMarkup()}${appendixMarkup()}<div class="certificate-save-bar"><span class="certificate-save-state" role="status">${autoDraft ? 'Assigned draft · not saved yet' : 'Saved draft'}</span><div class="certificate-actions"><button type="submit">Save draft</button><button type="button" class="primary" data-certificate-review>Review certificate</button></div></div></form><section class="certificate-review" hidden aria-labelledby="certificate-review-heading"><div class="certificate-review-heading"><h3 id="certificate-review-heading" tabindex="-1">Review before issue</h3><button type="button" data-certificate-edit>Back to editing</button></div><div class="certificate-readiness"></div><div class="certificate-review-preview"></div><div class="certificate-confirmation"><label><input type="checkbox" data-certificate-confirm><span>I have checked the certificate details and recorded work for this visit, including any limitations and outstanding actions.</span></label><p>The engineer name is a typed declaration of this review. Jobs does not add a handwritten signature or independent approval.</p><button type="button" class="primary" data-certificate-issue disabled>Issue certificate</button></div></section><button type="button" class="text-button certificate-discard" data-certificate-discard>${autoDraft ? 'Reset this draft' : 'Discard this draft'}</button></div>`;
   };
   function updateIssueButton() {
     const button = root.querySelector('[data-certificate-issue]');
@@ -136,7 +141,7 @@ export function renderCertificates({ job, site = null, drawing = null, onSave, o
     return '<details class="certificate-history"><summary>Commissioning pack</summary><p>Select issued certificates for one PDF. Drafts are excluded.</p>'+issued.map(item=>'<label><input type="checkbox" data-pack-id="'+esc(item.id)+'"> '+esc(item.fields.title)+' · '+esc(item.fields.number)+'</label>').join('')+'<div class="certificate-actions"><button type="button" data-pack-download>Download pack PDF</button><button type="button" data-pack-share>Share pack PDF</button></div></details>';
   }
   function render() {
-    root.innerHTML = `<div class="certificate-heading"><div><span class="eyebrow">CUSTOMER DOCUMENT</span><h2 id="certificate-heading">Certificate</h2><p>Create a certificate for this visit, review its details, then save an issued copy for the customer.</p></div>${!draft ? '<button type="button" class="primary" data-certificate-create>Create certificate</button>' : ''}</div><div class="certificate-error notice error" role="alert" hidden></div>${editorMarkup()}${issued.length ? `<section class="certificate-history" aria-labelledby="certificate-history-heading"><div class="certificate-history-heading"><h3 id="certificate-history-heading">Issued certificates</h3><span>${issued.length} saved issue${issued.length === 1 ? '' : 's'}</span></div><label class="certificate-issue-picker">Choose an issue<select aria-label="Issued certificate">${[...issued].reverse().map(certificate => `<option value="${esc(certificate.id)}"${certificate.id === selectedIssue ? ' selected' : ''}>${esc(certificate.fields?.number || certificate.number || 'Certificate')} · ${esc(dateLabel(certificate.issuedAt || certificate.fields?.issueDate))}</option>`).join('')}</select></label><p class="certificate-help">Each issued copy keeps the details and evidence recorded at issue. Use a revision to make changes.</p><div class="certificate-actions"><button type="button" data-certificate-print>Print certificate</button><button type="button" class="primary" data-certificate-download>Download PDF</button><button type="button" data-certificate-share>Share PDF</button><button type="button" data-certificate-revise${draft ? ' disabled' : ''}>Revise certificate</button></div><p class="certificate-help">Choose your email app from Share PDF, or download the PDF and attach it to your customer email.</p><p class="certificate-customer-email" hidden></p>${draft ? '<p class="certificate-help">Finish or discard the current draft before starting another revision.</p>' : ''}<details class="certificate-issued-view" open><summary>View issued certificate</summary><div class="certificate-issued-preview"></div></details></section>` : '<p class="certificate-empty">No certificate has been issued for this visit yet. Your draft job report remains available below.</p>'}`;
+    root.innerHTML = `<div class="certificate-heading"><div><span class="eyebrow">CUSTOMER DOCUMENT</span><h2 id="certificate-heading">${esc(existingDraftForDifferentForm ? 'Existing certificate draft' : assigned?.title || 'Certificate')}</h2><p>${existingDraftForDifferentForm ? 'The saved draft was kept. Check its type before continuing, or discard it to use the assigned form.' : assigned ? 'Assigned from this job’s scope. Review and confirm the evidence before issuing.' : 'Create a certificate for this visit, review its details, then save an issued copy for the customer.'}</p></div>${!draft ? '<button type="button" class="primary" data-certificate-create>Create certificate</button>' : ''}</div><div class="certificate-error notice error" role="alert" hidden></div>${editorMarkup()}${issued.length ? `<section class="certificate-history" aria-labelledby="certificate-history-heading"><div class="certificate-history-heading"><h3 id="certificate-history-heading">Issued certificates</h3><span>${issued.length} saved issue${issued.length === 1 ? '' : 's'}</span></div><label class="certificate-issue-picker">Choose an issue<select aria-label="Issued certificate">${[...issued].reverse().map(certificate => `<option value="${esc(certificate.id)}"${certificate.id === selectedIssue ? ' selected' : ''}>${esc(certificate.fields?.number || certificate.number || 'Certificate')} · ${esc(dateLabel(certificate.issuedAt || certificate.fields?.issueDate))}</option>`).join('')}</select></label><p class="certificate-help">Each issued copy keeps the details and evidence recorded at issue. Use a revision to make changes.</p><div class="certificate-actions"><button type="button" data-certificate-print>Print certificate</button><button type="button" class="primary" data-certificate-download>Download PDF</button><button type="button" data-certificate-share>Share PDF</button><button type="button" data-certificate-revise${draft ? ' disabled' : ''}>Revise certificate</button></div><p class="certificate-help">Choose your email app from Share PDF, or download the PDF and attach it to your customer email.</p><p class="certificate-customer-email" hidden></p>${draft ? '<p class="certificate-help">Finish or discard the current draft before starting another revision.</p>' : ''}<details class="certificate-issued-view" open><summary>View issued certificate</summary><div class="certificate-issued-preview"></div></details></section>` : '<p class="certificate-empty">No certificate has been issued for this visit yet. Your draft job report remains available below.</p>'}`;
     root.insertAdjacentHTML('beforeend',packMarkup());
     for (const [selector,downloadOnly] of [['download',true],['share',false]]) root.querySelector('[data-pack-'+selector+']')?.addEventListener('click',()=>perform(async()=>{
       if(localDirty)throw Error('Save the draft before exporting a pack.');
@@ -145,15 +150,29 @@ export function renderCertificates({ job, site = null, drawing = null, onSave, o
       if(!selected.length)throw Error('Select at least one issued certificate.');
       return shareCertificatePackPdf(copy(selected),{downloadOnly});
     }));
-    root.querySelector('[data-certificate-create]')?.addEventListener('click', () => perform(() => save(saveCertificateDraft(job, createCertificateDraft(job, site, drawing)))));
+    root.querySelector('[data-certificate-create]')?.addEventListener('click', () => perform(() => save(saveCertificateDraft(job, assigned ? assignedDraft() : createCertificateDraft(job, site, drawing)))));
+    root.querySelectorAll('[data-fire-row]').forEach(row => {
+      const key = row.dataset.fireRow;
+      const notes = row.querySelector('textarea');
+      const buttons = [...row.querySelectorAll('[data-fire-choice]')];
+      const current = () => (draft.fields[key] || '').split('\n', 1)[0];
+      const sync = value => {
+        const needsReason = value === 'No' || value === 'N/A';
+        for (const button of buttons) {
+          if (button.dataset.fireChoice) button.setAttribute('aria-pressed', String(button.dataset.fireChoice === value));
+          else button.hidden = !value;
+        }
+        row.querySelector('[data-fire-answer]').textContent = value || 'Not recorded';
+        row.querySelector('[data-fire-notes-label]').textContent = needsReason ? 'Reason / evidence required' : 'Notes / evidence';
+        notes.setAttribute('aria-required', String(needsReason));
+      };
+      const update = value => { draft.fields[key] = value + '\n' + notes.value; sync(value); markChanged(); };
+      sync(current());
+      buttons.forEach(button => button.addEventListener('click', () => { if (!pending) update(button.dataset.fireChoice); }));
+      notes.addEventListener('input', () => { if (!pending) update(current()); });
+    });
     root.querySelector('.certificate-form')?.addEventListener('input', event => {
-      if (pending) return;
-      if (event.target.dataset.fireCheck) {
-        const key = event.target.dataset.fireCheck;
-        const result = root.querySelector('[data-fire-check="'+key+'"][data-part="result"]').value;
-        const notes = root.querySelector('[data-fire-check="'+key+'"][data-part="notes"]').value;
-        draft.fields[key] = result+'\n'+notes; markChanged(); return;
-      }
+      if (pending || event.target.dataset.fireCheck) return;
       if (!event.target.name) return;
       if (event.target.name === 'certificateKind') {
         draft = applyFireCertificateTemplate(draft, event.target.value);
@@ -252,7 +271,8 @@ export function renderCertificates({ job, site = null, drawing = null, onSave, o
     }));
     root.querySelector('[data-certificate-discard]')?.addEventListener('click', () => {
       if (!confirm('Discard this certificate draft? Issued certificates and the job records will stay saved.')) return;
-      perform(() => save({...copy(job.certificates || {version: 1, issued: []}), draft: null}));
+      if (autoDraft) { draft = assignedDraft(); localDirty = false; onDirty(false); render(); }
+      else perform(() => save({...copy(job.certificates || {version: 1, issued: []}), draft: null}));
     });
     root.querySelector('.certificate-issue-picker select')?.addEventListener('change', event => { selectedIssue = event.target.value; renderIssuedPreview(); });
     for (const [selector, handler] of [['print', onPrint], ['download', onDownload], ['share', onShare]]) {

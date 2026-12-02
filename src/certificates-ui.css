@@ -62,3 +62,14 @@
  .certificate-document .certificate-declaration { break-inside: auto; }
  .certificates-ui .certificate-heading, .certificate-form, .certificate-confirmation, .certificate-history > :not(.certificate-issued-view), .certificate-issued-view > summary, .certificate-discard { display: none !important; }
 }
+
+.job-form-setup { margin-bottom: 16px; }
+.job-form-setup [hidden] { display: none !important; }
+.job-form-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 10px; }
+.job-form-fields label { display: grid; gap: 5px; }
+.job-form-setup fieldset { margin-top: 12px; }
+.job-form-choices, .certificate-quick-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.job-form-choices label { display: flex; align-items: center; min-height: 44px; gap: 6px; padding: 4px 8px; }
+.job-form-choices label input { width: auto; }
+.certificate-quick-choices button { min-width: 55px; min-height: 44px; }
+.certificate-quick-choices button[aria-pressed="true"] { background: #175d9f; color: #fff; border-color: #175d9f; }

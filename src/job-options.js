@@ -31,3 +31,22 @@ export function validateJobClassification(value, { required = false, allowLegacy
 
 export const disciplineLabel = (job) => job.discipline === "Custom" ? job.customDiscipline || "Custom" : job.discipline || "";
 export const jobTypeLabel = (job) => job.workType === "Custom" ? job.customWorkType || "Custom" : job.workType || "";
+
+export const FIRE_SMALL_WORKS_TYPES = Object.freeze({
+  modification: 'System modification',
+  repair: 'Repair only',
+});
+
+export function validateFireSmallWorksType(value) {
+  if (value !== undefined && value !== '' && (typeof value !== 'string' || !Object.hasOwn(FIRE_SMALL_WORKS_TYPES, value)))
+    throw Error('Choose system modification or repair only.');
+  return value || '';
+}
+
+export function jobFormRoute(job) {
+  if (job.workType === 'Fire alarm maintenance' && (!job.discipline || job.discipline === 'Fire')) return 'maintenance';
+  if (job.discipline !== 'Fire') return 'general';
+  if (job.workType === 'Maintenance') return 'maintenance';
+  if (job.workType !== 'Small works') return 'general';
+  return typeof job.fireSmallWorksType === 'string' && Object.hasOwn(FIRE_SMALL_WORKS_TYPES, job.fireSmallWorksType) ? job.fireSmallWorksType : 'choose-small-works';
+}

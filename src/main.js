@@ -18,7 +18,7 @@ import "./mobile-shell.css";
 import "./job-fields.css";
 import "./site-profile.css";
 import { renderSiteProfile, validateSiteProfile } from "./site-profile.js";
-import { DISCIPLINES, JOB_TYPES, disciplineLabel, jobTypeLabel } from "./job-options.js";
+import { DISCIPLINES, JOB_TYPES, disciplineLabel, jobTypeLabel, jobFormRoute } from "./job-options.js";
 import "./job-create.css";
 import "./job-checklist.css";
 import { renderJobChecklist, validateJobChecklist } from "./job-checklist.js";
@@ -72,12 +72,13 @@ import { buildEditableZoneSketch } from "./drawing-editor.js";
 import { createZoneHandoff, DEFAULT_ZONE_SKETCH_URL } from "./zone-handoff.js";
 import { prepareZoneLaunch, applyZoneReturn } from "./zone-return.js";
 import { renderWorkflowSection } from "./job-workflow.js";
-import { isFireMaintenanceJob, validateFireMaintenance } from "./fire-maintenance.js";
+import { validateFireMaintenance } from "./fire-maintenance.js";
 import { renderFireMaintenance } from "./fire-maintenance-ui.js";
 import { renderServiceReport } from "./service-report.js";
 import { installReportPrinting, printServiceReport } from "./print-report.js";
 import "./fire-maintenance-ui.css";
 import "./service-report.css";
+import { renderJobFormSetup } from "./job-form-setup.js";
 import { renderCertificates } from "./certificates-ui.js";
 import { renderCertificate } from "./certificate-renderer.js";
 import { generateReportPdf, shareCertificatePdf } from "./certificate-pdf.js";
@@ -132,6 +133,8 @@ let state = { sites: [], jobs: [] },
   page = "home",
   activeJob = null,
   draftJob = null,
+  initialJobForm = null,
+  initialJobFormInvalid = false,
   activeSite = null,
   tab = "Notes",
   selectedAsset = null,
@@ -384,6 +387,16 @@ function includeNewJobInDay(next, jobId) {
   if (day.jobIds.length >= 100) throw Error("This day already contains 100 jobs. Finish this pack before adding another job to the day.");
   day.jobIds.push(jobId);
 }
+function withInitialJobForm(job) {
+  if (job.id !== draftJob?.id) return job;
+  if (initialJobFormInvalid) throw Error("Complete the custom job type or discipline before saving.");
+  if (!initialJobForm) return job;
+  const { fireSmallWorksType, ...classification } = initialJobForm;
+  const { settings } = effectiveJob(job, siteOf(job));
+  // Pin the visit classification even if it matched the shared site defaults.
+  settings.overrides = { ...settings.overrides, ...classification };
+  return { ...job, ...classification, settings, fireSmallWorksType };
+}
 async function saveJob(updatedJob, afterTab = null, attachSiteId = null) {
   if (operationPending) return false;
   operationPending = true;
@@ -393,7 +406,7 @@ async function saveJob(updatedJob, afterTab = null, attachSiteId = null) {
     const index = next.jobs.findIndex((j) => j.id === updatedJob.id);
     if (index < 0 && updatedJob.id !== draftJob?.id) throw Error("This job is no longer available.");
     const saved = {
-      ...updatedJob,
+      ...withInitialJobForm(updatedJob),
       revision: index < 0 ? 1 : next.jobs[index].revision + 1,
       updatedAt: now(),
     };
@@ -420,7 +433,7 @@ async function saveAssetChange(change, success, saveDraft = false) {
   updateInteractionLock();
   try {
     const next = structuredClone(state);
-    if (saveDraft && draftJob) next.jobs.push(structuredClone(draftJob));
+    if (saveDraft && draftJob) next.jobs.push(structuredClone(withInitialJobForm(draftJob)));
     const changed = change(next);
     if (saveDraft && draftJob) includeNewJobInDay(changed.state || changed, draftJob.id);
     if (!(await persist(changed.state || changed, success))) return false;
@@ -948,6 +961,24 @@ function render() {
       onDirty: markDirty,
     }));
   }
+  if (page === "job" && rawJob && $("#job-form-setup-root")) {
+    const setup = $("#job-form-setup-root");
+    if (draftJob) {
+      setup.append(renderJobFormSetup({ ...j, ...initialJobForm }, (fields, valid) => {
+        initialJobFormInvalid = !valid;
+        if (valid) initialJobForm = fields;
+        markDirty(true);
+      }));
+    } else {
+      setup.append(renderJobFormSetup(j, async fields => {
+        if (fields.fireSmallWorksType === j.fireSmallWorksType) return;
+        if (dirty || recoverySnapshot) return reportError("Save or reset the open certificate draft before changing the scope.");
+        if (rawJob.certificates?.draft && !window.confirm("Change the scope? The existing certificate draft will be kept and must be checked separately.")) return;
+        try { await saveJob({ ...rawJob, fireSmallWorksType: fields.fireSmallWorksType }); }
+        catch (cause) { reportError(cause.message); }
+      }, { smallWorksOnly: true }));
+    }
+  }
   if (page === "job" && rawJob && $("#notes-root")) {
     $("#notes-root").append(renderJobNotes({
       job: rawJob,
@@ -999,6 +1030,7 @@ function render() {
   if (page === "job" && rawJob && !draftJob && $("#certificates-root")) {
     $("#certificates-root").append(renderCertificates({
       job: rawJob, site: s || null, drawing: drawingOf(s, j) || null,
+      assignedKind: jobFormRoute(j) === "modification" ? "modification" : "",
       onDirty: markDirty,
       onSave: updated => saveJob(updated),
       onPrint: certificate => runTask(async () => {
@@ -1190,6 +1222,19 @@ function workControl(job) {
   if(running && running.jobId!==job.id)return '<div class="notice">Work is running on another job. '+button("Open active job","job:"+running.jobId)+'</div>';
   return '<div class="actions quick-work-control">'+(running?'<span>Work started '+esc(new Date(running.startedAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}))+' · '+esc(running.engineer)+'</span>'+button("Finish work","finish-work","primary"):button("Start work","start-work","primary"))+'</div>';
 }
+function finalisationView(job) {
+  const route = jobFormRoute(job);
+  const maintenance = route === "maintenance" || !!job.fireMaintenance;
+  const title = route === "maintenance" ? "Fire maintenance form" : route === "repair" ? "Fire alarm remedial works record" : "Job report";
+  const reportActions = `${button("Print report", "print", maintenance ? "" : "primary")}${button("Export job", "export")}`;
+  const certificate = '<div id="certificates-root"></div>';
+  const hasCertificates = !!(job.certificates?.draft || job.certificates?.issued?.length);
+  const certificateArea = (route === "general" && job.workType !== "Call out") || route === "modification" || hasCertificates
+    ? certificate : "";
+  const scope = route === "choose-small-works" ? '<div id="job-form-setup-root"></div>'
+    : ["repair", "modification"].includes(route) ? '<details class="job-form-scope"><summary>Change small works scope</summary><div id="job-form-setup-root"></div></details>' : "";
+  return `<section class="finalisation-actions"><div><span class="eyebrow">FINALISATION</span><h1>${title}</h1><p>${route === "maintenance" ? "Fill in the maintenance checks once. Saved answers, readings and job evidence appear in the report." : route === "repair" ? "Use the saved work, notes and test results to document the repair. No certificate is assigned." : "Prepared from your saved notes, pictures and recorded work."}</p></div><div class="actions">${maintenance ? button("Maintenance questions", "tab:Maintenance", "primary") : ""}${route === "repair" ? button("Record work", "tab:Work") : ""}${reportActions}</div></section>${scope}${certificateArea}<div id="job-report-root" class="job-report-preview panel"></div>`;
+}
 function jobView(j, s) {
   if (!j) return "";
   const d = drawingOf(s, j);
@@ -1197,12 +1242,12 @@ function jobView(j, s) {
   const primary = `<nav class="job-main-nav quick-job-nav" aria-label="Job workflow">${["Notes", "Assets", "Finalisation"].map(label => button(label, "tab:" + label, label === mainSection ? "active" : "")).join("")}</nav>`;
   const top = `<div class="quick-job-top">${button("‹ Home", "home", "text-button job-home-link")}<button class="job-settings-icon" data-action="job-settings:${esc(j.id)}" aria-label="Job settings" title="Job settings">${settingsIcon}</button></div>`;
   let content;
-  if (tab === "Notes") content = '<div id="notes-root"></div>';
+  if (tab === "Notes") content = (draftJob ? '<div id="job-form-setup-root"></div>' : '') + '<div id="notes-root"></div>';
   else if (tab === "Assets") content = '<div id="assets-root"></div>';
   else if (tab === "Settings") content = `<div id="job-settings-root"></div>${jobTools(j, s)}`;
   else if (tab === "Finalisation") content = draftJob
     ? `<section class="panel"><h1>Finalisation</h1><p>Save your job to prepare its report.</p>${button("Return to notes", "tab:Notes", "primary")}</section>`
-    : `<section class="finalisation-actions"><div><span class="eyebrow">FINALISATION</span><h1>Job report</h1><p>Prepared from your saved notes, pictures and recorded work.</p></div><div class="actions">${isFireMaintenanceJob(j) || j.fireMaintenance ? button("Maintenance questions", "tab:Maintenance") : ""}${button("Print report", "print", "primary")}${button("Export job", "export")}</div></section><div id="certificates-root"></div><div id="job-report-root" class="job-report-preview panel"></div>`;
+    : finalisationView(j);
   else if (tab === "Maintenance" && !draftJob) content = `<div class="quick-section-title">${button("Back to report", "tab:Finalisation", "text-button")}</div><div id="fire-maintenance-root"></div>`;
   else if (["Job details", "Work", "Products", "POs", "Visit records"].includes(tab)) content = `<div class="quick-section-title"><h1>${esc(tab === "Job details" ? "Details" : tab)}</h1>${button("Settings & tools", "job-settings:" + j.id, "text-button")}</div><div id="workflow-root"></div>`;
   else if (tab === "Checklist" && s) content = '<div id="checklist-root"></div>';
@@ -1787,6 +1832,8 @@ async function action(a, source) {
     recoveryCapturedAt = null;
     recoveryRetryKey = null;
     pendingCardResult = null;
+    initialJobForm = null;
+    initialJobFormInvalid = false;
     saveLabel = draftJob ? "Not saved yet" : "Saved on this device";
   }
   if (a.startsWith("card-result:")) {
@@ -1821,6 +1868,8 @@ async function action(a, source) {
     const site = page === "site" ? state.sites.find((site) => site.id === activeSite) : null;
     const engineer = activeOfficeDay(state)?.engineer || confirmedTapEngineer;
     draftJob = createQuickJob(site, engineer ? { engineer } : {});
+    initialJobForm = null;
+    initialJobFormInvalid = false;
     activeJob = draftJob.id;
     activeSite = null;
     page = "job";

@@ -1,7 +1,7 @@
 import { validateProfilePhoto } from "./profile-photo.js";
 import { validateWorkflow } from "./job-workflow.js";
 import { validateSiteProfile } from "./site-profile.js";
-import { validateJobClassification } from "./job-options.js";
+import { validateJobClassification, validateFireSmallWorksType } from "./job-options.js";
 import { validateJobChecklist } from "./job-checklist.js";
 import { validateNotesDocument } from "./job-notes.js";
 import { validateJobSettings } from "./job-settings.js";
@@ -458,6 +458,7 @@ export function validateJobPackage(input) {
   const checklist = validateJobChecklist(job.checklist);
   const fireMaintenance = validateFireMaintenance(job.fireMaintenance);
   const certificates = validateJobCertificates(job.certificates);
+  validateFireSmallWorksType(job.fireSmallWorksType);
   const notesDocument = validateNotesDocument(job.notesDocument);
   const settings = validateJobSettings(job.settings);
   const classification = hasClassification(job) ? validateJobClassification(job) : null;
@@ -690,6 +691,7 @@ async function digest(value) {
 
 function cleanJob(job) {
   const value = clone(job);
+  validateFireSmallWorksType(value.fireSmallWorksType);
   if (value.notesDocument !== undefined) value.notesDocument = validateNotesDocument(value.notesDocument);
   if (value.settings !== undefined) value.settings = validateJobSettings(value.settings);
   if (value.checklist !== undefined) value.checklist = validateJobChecklist(value.checklist);
