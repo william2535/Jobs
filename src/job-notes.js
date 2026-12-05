@@ -286,7 +286,7 @@ function loadImage(file) {
   });
 }
 
-export function renderJobNotes({ job, site, photoHost, onSave, onDirty = () => {}, onNavigate = () => {} }) {
+export function renderJobNotes({ job, site, photoHost, creating = false, onSave, onDirty = () => {}, onNavigate = () => {} }) {
   const root = document.createElement('section');
   root.className = 'job-notes';
   let documentValue = validateNotesDocument(job.notesDocument) || legacyNotes(job);
@@ -297,6 +297,8 @@ export function renderJobNotes({ job, site, photoHost, onSave, onDirty = () => {
   const title = job.workflow?.details?.title || job.title || '';
   root.innerHTML = `<div class="notes-error notice error" role="alert" hidden></div><form class="notes-form" data-dirty="false"><label class="notes-title-label"><span class="sr-only">Job title</span><input class="notes-title" name="title" placeholder="Untitled job" maxlength="200" aria-label="Job title"></label><div class="notes-toolbar" role="toolbar" aria-label="Text formatting"><button type="button" data-note-command="bold" aria-label="Bold" title="Bold"><b>B</b></button><button type="button" data-note-command="italic" aria-label="Italic" title="Italic"><i>I</i></button><button type="button" data-note-command="underline" aria-label="Underline" title="Underline"><u>U</u></button><button type="button" data-note-action="checklist" aria-label="Checklist" title="Checklist" aria-pressed="false">☑ Checklist</button><label class="notes-colour">Text colour<input type="color" data-note-style="color" value="#202b39" aria-label="Text colour"></label><label class="notes-colour">Highlight<input type="color" data-note-style="highlight" value="#fff2b3" aria-label="Highlight colour"></label><button type="button" data-note-command="insertUnorderedList" aria-label="Bulleted list" title="Bulleted list">• List</button><button type="button" data-note-action="picture" aria-label="Add pictures">＋ Picture</button><details class="notes-more"><summary>More</summary><div class="notes-extra"><label>Text style<select data-note-style="block" aria-label="Text style"><option value="p">Body</option><option value="h1">Heading 1</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option><option value="blockquote">Quote</option></select></label><label>Text size<select data-note-style="size" aria-label="Text size">${FONT_SIZES.map(size => `<option value="${size}"${size === 16 ? ' selected' : ''}>${size}px</option>`).join('')}</select></label><div class="notes-extra-actions"><button type="button" data-note-command="strikeThrough" aria-label="Strikethrough"><s>Strike</s></button><button type="button" data-note-command="insertOrderedList">Numbered list</button><button type="button" data-note-command="justifyLeft">Align left</button><button type="button" data-note-command="justifyCenter">Align centre</button><button type="button" data-note-command="justifyRight">Align right</button><button type="button" data-note-command="removeFormat">Clear formatting</button><button type="button" data-note-command="undo">Undo</button><button type="button" data-note-command="redo">Redo</button></div></div></details></div><div class="notes-paper"><div class="notes-editor" contenteditable="true" role="textbox" aria-label="Job notes" aria-multiline="true" data-placeholder="Write your notes here…" spellcheck="true"></div></div><div class="notes-photo-grid" aria-label="Job pictures"></div><div class="notes-save-bar"><span class="notes-status" role="status">${job.notesDocument ? 'Notes saved on this device' : 'Ready to write'}</span><button class="primary" type="submit">Save</button></div></form><input class="notes-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif" multiple hidden>`;
   const form = root.querySelector('form');
+  if (creating) { form.id = 'new-job-notes'; root.classList.add('creating-job-notes'); }
+  const createButton = creating ? document.querySelector('button[form="new-job-notes"]') : null;
   const editor = root.querySelector('.notes-editor');
   const titleInput = root.querySelector('.notes-title');
   const error = root.querySelector('.notes-error');
@@ -391,6 +393,7 @@ export function renderJobNotes({ job, site, photoHost, onSave, onDirty = () => {
   function report(cause) {
     error.textContent = cause.message || String(cause);
     error.hidden = false;
+    if (creating) error.scrollIntoView({ block: 'nearest' });
   }
   function rememberSelection() {
     if (root.querySelector('.notes-toolbar')?.contains(document.activeElement)) return;
@@ -572,6 +575,7 @@ export function renderJobNotes({ job, site, photoHost, onSave, onDirty = () => {
     }
   }
   function lock(locked) {
+    if (createButton) createButton.disabled = locked;
     form.querySelectorAll('input,select,button').forEach(control => { control.disabled = locked; });
     editor.contentEditable = String(!locked);
     form.setAttribute('aria-busy', String(locked));

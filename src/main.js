@@ -392,11 +392,21 @@ function withInitialJobForm(job) {
   if (job.id !== draftJob?.id) return job;
   if (initialJobFormInvalid) throw Error("Complete the custom job type or discipline before saving.");
   if (!initialJobForm) return job;
-  const { fireSmallWorksType, ...classification } = initialJobForm;
+  const { fields: { fireSmallWorksType, ...classification }, siteId } = initialJobForm;
+  if (siteId && !job.siteId) {
+    const site = state.sites.find(candidate => candidate.id === siteId);
+    if (!site) throw Error("That site is no longer available. Choose another site or No site.");
+    job = attachJobToSite(job, site);
+  }
   const { settings } = effectiveJob(job, siteOf(job));
   // Pin the visit classification even if it matched the shared site defaults.
   settings.overrides = { ...settings.overrides, ...classification };
-  return { ...job, ...classification, settings, fireSmallWorksType };
+  const workflow = job.workflow;
+  const title = !job.siteId && !workflow?.details?.title && classification.discipline && classification.workType
+    ? `${disciplineLabel(classification)} · ${jobTypeLabel(classification)}`.slice(0, 200) : "";
+  return { ...job, ...classification, settings, fireSmallWorksType,
+    ...(title ? { workflow: { ...workflow, version: 1, details: { ...workflow?.details, title } } } : {}),
+  };
 }
 async function saveJob(updatedJob, afterTab = null, attachSiteId = null) {
   if (operationPending) return false;
@@ -966,11 +976,11 @@ function render() {
   if (page === "job" && rawJob && $("#job-form-setup-root")) {
     const setup = $("#job-form-setup-root");
     if (draftJob) {
-      setup.append(renderJobFormSetup({ ...j, ...initialJobForm }, (fields, valid) => {
+      setup.append(renderJobFormSetup({ ...j, ...initialJobForm?.fields, initialSiteId: initialJobForm?.siteId }, (selection, valid) => {
         initialJobFormInvalid = !valid;
-        if (valid) initialJobForm = fields;
+        if (valid) initialJobForm = selection;
         markDirty(true);
-      }));
+      }, { sites: state.sites.slice().sort((a, b) => siteLabel(a).localeCompare(siteLabel(b))).map(site => ({ id: site.id, name: siteLabel(site), profile: site.profile })), siteLabel: s ? siteLabel(s) : "" }));
     } else {
       setup.append(renderJobFormSetup(j, async fields => {
         if (fields.fireSmallWorksType === j.fireSmallWorksType) return;
@@ -985,6 +995,7 @@ function render() {
     $("#notes-root").append(renderJobNotes({
       job: rawJob,
       site: s,
+      creating: !!draftJob,
       photoHost: document.querySelector(".quick-job-top"),
       onSave: (document, title, picture, background) => saveJob({
         ...rawJob,
@@ -1883,6 +1894,8 @@ async function action(a, source) {
     error = "";
     resetDeviceBrowser();
     render();
+    scrollPageToTop();
+    document.querySelector(".creation-heading h1")?.focus({ preventScroll: true });
     return;
   }
   if (a === "home" || a === "sites" || a === "timesheets" || a === "help") {

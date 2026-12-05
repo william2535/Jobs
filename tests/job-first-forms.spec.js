@@ -5,8 +5,8 @@ async function startFireJob(page, type, scope) {
   await page.goto('/');
   await page.locator('[data-action="create"]').first().click();
   const setup = page.locator('.job-form-setup');
-  await setup.getByRole('combobox', { name: 'Discipline', exact: true }).selectOption('Fire');
-  await setup.getByRole('combobox', { name: 'Job type', exact: true }).selectOption(type);
+  await setup.getByRole('button', { name: 'Fire', exact: true }).click();
+  await setup.getByRole('button', { name: type, exact: true }).click();
   if (scope) await setup.getByRole('radio', { name: scope }).check();
   await page.locator('.job-notes').getByRole('textbox', { name: 'Job title' }).fill('Example fire visit');
   await page.locator('.job-notes').getByRole('button', { name: 'Save', exact: true }).click();

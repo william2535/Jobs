@@ -6,8 +6,8 @@ async function openAssigned(page, discipline, title) {
   await page.goto('/');
   await page.locator('[data-action="create"]').first().click();
   const setup = page.locator('.job-form-setup');
-  await setup.getByRole('combobox', { name: 'Discipline', exact: true }).selectOption(discipline);
-  await setup.getByRole('combobox', { name: 'Job type', exact: true }).selectOption('Maintenance');
+  await setup.getByRole('button', { name: discipline, exact: true }).click();
+  await setup.getByRole('button', { name: 'Maintenance', exact: true }).click();
   const notes = page.locator('.job-notes');
   await notes.getByRole('textbox', { name: 'Job title' }).fill('Synthetic ' + discipline + ' visit');
   await notes.getByRole('button', { name: 'Save', exact: true }).click();

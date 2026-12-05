@@ -151,3 +151,74 @@ test('site setup applies to its jobs while a job-specific settings override and 
     expect(current.drawingId).toBe(original.drawingId);
   }
 });
+
+test('two quick choices and Create job save without a title or notes', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('[data-action="create"]:visible').first().click();
+  const setup = page.locator('.job-create');
+  const create = setup.getByRole('button', { name: 'Create job', exact: true });
+  await expect(create).toBeInViewport({ ratio: 1 });
+  const type = setup.getByRole('button', { name: 'Maintenance', exact: true });
+  await expect(type).toHaveAttribute('aria-pressed', 'false');
+  await type.click();
+  await expect(type).toHaveAttribute('aria-pressed', 'true');
+  await type.click();
+  await expect(type).toHaveAttribute('aria-pressed', 'false');
+  await type.click();
+  await setup.getByRole('button', { name: 'CCTV', exact: true }).click();
+  await expect(setup.locator('[data-form-preview]')).toHaveText('Finalisation: CCTV maintenance visit record');
+  expect(await records(page, 'jobs')).toHaveLength(0);
+  await create.click();
+  await expect(setup).toHaveCount(0);
+  await expect(page.getByTestId('save-status')).toContainText('Saved');
+  await expect(page.getByRole('textbox', { name: 'Job title', exact: true })).toHaveValue('CCTV · Maintenance');
+  await openJobSection(page, 'Finalisation');
+  await expect(page.getByRole('button', { name: 'Maintenance visit record', exact: true })).toBeVisible();
+});
+
+test('a quick job can use an existing site without losing its typed notes or explicit choice', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('[data-action="sites"]:visible').first().click();
+  await page.getByRole('textbox', { name: 'Site name', exact: true }).fill('Example North');
+  await page.getByRole('button', { name: 'Save site', exact: true }).click();
+  const profile = page.locator('.site-profile');
+  await profile.getByRole('combobox', { name: 'Discipline', exact: true }).selectOption('Fire');
+  await profile.getByRole('combobox', { name: 'Job type', exact: true }).selectOption('Maintenance');
+  await profile.getByRole('button', { name: 'Save site details', exact: true }).click();
+  await page.reload();
+  await page.locator('[data-action="create"]:visible').first().click();
+  const setup = page.locator('.job-create');
+  await setup.getByRole('button', { name: 'Access control', exact: true }).click();
+  const notes = page.getByRole('textbox', { name: 'Job notes', exact: true });
+  await notes.fill('Check the fictional reception door.');
+  await setup.getByRole('combobox', { name: 'Site (optional)' }).selectOption({ label: 'Example North' });
+  await expect(setup.getByRole('button', { name: 'Maintenance', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(setup.getByRole('button', { name: 'Access control', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(notes).toHaveText('Check the fictional reception door.');
+  await setup.getByRole('button', { name: 'Create job', exact: true }).click();
+  await expect(page.locator('header .job-site-link')).toContainText('Example North');
+  await expect(notes).toHaveText('Check the fictional reception door.');
+  const [saved] = await records(page, 'jobs');
+  expect(saved.siteId).toBe((await records(page, 'sites'))[0].id);
+  expect(saved.drawingId).toBeTruthy();
+  expect(saved.discipline).toBe('Access control');
+  expect(saved.workType).toBe('Maintenance');
+  await openJobSection(page, 'Finalisation');
+  await page.getByRole('button', { name: 'Maintenance visit record', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Access control maintenance visit record', exact: true })).toBeVisible();
+});
+
+test('a custom choice must be named before quick creation', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('[data-action="create"]:visible').first().click();
+  const setup = page.locator('.job-create');
+  const group = setup.getByRole('group', { name: 'Job type', exact: true });
+  await group.getByRole('button', { name: 'Custom', exact: true }).click();
+  await setup.getByRole('button', { name: 'Create job', exact: true }).click();
+  await expect(page.locator('.notes-error')).toContainText('Complete the custom job type or discipline');
+  expect(await records(page, 'jobs')).toHaveLength(0);
+  await setup.getByRole('textbox', { name: 'Custom job type' }).fill('Site review');
+  await setup.getByRole('button', { name: 'Create job', exact: true }).click();
+  await expect(setup).toHaveCount(0);
+  expect((await records(page, 'jobs'))[0].customWorkType).toBe('Site review');
+});

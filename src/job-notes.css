@@ -77,3 +77,6 @@
 .notes-editor .note-check[aria-checked="true"] { color: var(--accent, #214f80); }
 .job-notes-report [data-note-checklist] > li { break-inside: avoid; margin: 5px 0; }
 .job-notes-report .note-check { display: inline-block; width: 1.5em; color: inherit; font-size: 1.1em; }
+
+/* The draft already has a primary Create job action above the notes. */
+.creating-job-notes .notes-save-bar { position: static; }
