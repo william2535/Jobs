@@ -3,7 +3,7 @@ import { renderNotesReport } from './job-notes.js';
 import { renderWorkflowReport } from './job-workflow.js';
 import { renderChecklistReport, checklistReportTitle } from './job-checklist.js';
 import { disciplineLabel, jobTypeLabel, jobFormRoute } from './job-options.js';
-import { FIRE_SYSTEM_QUESTIONS, FIRE_EQUIPMENT_TEMPLATES, isFireMaintenanceJob } from './fire-maintenance.js';
+import { fireMaintenanceTemplate, isFireMaintenanceJob } from './fire-maintenance.js';
 
 const present = value => value !== undefined && value !== null && String(value).trim() !== '';
 const list = value => Array.isArray(value) ? value : [];
@@ -103,7 +103,7 @@ function questionTable(questions, answers = {}) {
   return table(['Recorded check / reading', 'Answer', 'Notes / explanation'], questions.map((question, index) => {
     const answer = answers?.[question.id], value = answer?.value;
     const display = present(value) ? `${value}${question.unit ? ` ${question.unit}` : ''}` : 'Not recorded';
-    const valueNode = ['Pass', 'Fail', 'N/A'].includes(value) ? status(value) : display;
+    const valueNode = ['Pass', 'Fail', 'Not tested', 'N/A'].includes(value) ? status(value) : display;
     return [`${index + 1}. ${question.label}`, valueNode, answer?.notes || ''];
   }), 'service-report-questions');
 }
@@ -120,10 +120,12 @@ function maintenanceAnswers(record, drawing, { historical = false } = {}) {
     ['Service interval', record.fields?.serviceInterval], ['Recorded standard / edition', record.fields?.standard],
   ]);
   if (!historical && (record.drawingId !== (drawing?.id || null) || (drawing && record.drawingRevision !== String(drawing.revision || '')))) paragraph(root, 'The drawing reference has changed since these maintenance answers were saved. Engineer review is required.', 'service-report-review');
+  // Render a retained revision using the questions available when it was saved.
+  const templateSet = fireMaintenanceTemplate(record.templateVersion);
   const system = el('section', 'service-report-system-questions');
-  system.append(el('h3', '', 'System checks'), questionTable(FIRE_SYSTEM_QUESTIONS, record.systemAnswers)); root.append(system);
+  system.append(el('h3', '', 'System checks'), questionTable(templateSet.systemQuestions, record.systemAnswers)); root.append(system);
   for (const equipment of list(record.equipment)) {
-    const template = FIRE_EQUIPMENT_TEMPLATES.find(candidate => candidate.id === equipment.templateId);
+    const template = templateSet.equipmentTemplates.find(candidate => candidate.id === equipment.templateId);
     const group = el('section', 'service-report-equipment-questions');
     group.append(el('h3', '', equipment.label || template?.label || 'Equipment checks'));
     metadata(group, [['Template', template?.label], ['Linked asset ID', equipment.assetId], ['Equipment record ID', equipment.id]]);
@@ -132,6 +134,11 @@ function maintenanceAnswers(record, drawing, { historical = false } = {}) {
     root.append(group);
   }
   for (const [key, label] of [['limitations', 'Limitations / variations'], ['conditionLeft', 'Condition left'], ['nextActions', 'Next actions / recommendations']]) textBlock(root, label, record.fields?.[key]);
+  if (record.templateVersion >= 2) {
+    textBlock(root, 'Agreed variations / logbook reference', record.fields?.agreedVariations);
+    textBlock(root, 'Notification / handover', record.fields?.notificationDetails);
+    metadata(root, [['Reported to', record.fields?.notifiedTo], ['Next visit due (recorded)', record.fields?.nextDueDate]]);
+  }
   metadata(root, [['Engineer review name', record.fields?.engineerName], ['Engineer review date', record.fields?.engineerDate], ['Client name recorded', record.fields?.clientName], ['Client unavailable reason', record.fields?.clientUnavailableReason]]);
   return root;
 }

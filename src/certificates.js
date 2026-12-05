@@ -1,5 +1,6 @@
 /** Visit certificates are explicit engineer declarations, not automatic equipment passes. */
 import { disciplineLabel, jobTypeLabel } from './job-options.js';
+import { MAINTENANCE_CHOICES, maintenanceNeedsNotes, maintenanceTemplate, maintenanceCertificateKind, certificateChecks } from './maintenance-certificates.js';
 import { effectiveJob } from './job-settings.js';
 
 export const CERTIFICATE_FIELDS = [
@@ -111,13 +112,16 @@ export const FIRE_CHECKLISTS = {
   ]
 };
 export function checklistMissing(fields) {
-  const checks = FIRE_CHECKLISTS[fields.certificateKind];
+  const service = maintenanceTemplate(fields.certificateKind);
+  const checks = certificateChecks(fields.certificateKind, FIRE_CHECKLISTS);
   if (!Array.isArray(checks)) return [];
   const missing = [];
   checks.forEach((label,i) => {
     const value = fields['fireCheck'+i] || '';
-    const match = /^(Yes|No|N\/A)(?:\n([\s\S]*))?$/.exec(value);
-    if (!match || (match[1] !== 'Yes' && !(match[2] || '').trim())) missing.push(label + ' (result and exception evidence)');
+    const [result, ...notes] = value.split('\n');
+    const choices = service ? MAINTENANCE_CHOICES : ['Yes', 'No', 'N/A'];
+    const requiresNotes = service ? maintenanceNeedsNotes(result) : result !== 'Yes';
+    if (!choices.includes(result) || (requiresNotes && !notes.join('\n').trim())) missing.push(label + ' (result and exception evidence)');
   });
   return missing;
 }
@@ -129,10 +133,13 @@ export const FIRE_CERTIFICATE_TEMPLATES = Object.freeze({
   modification: {title:'Fire alarm modification certificate', fields:['signatoryPosition','modificationClause','variations','functionalTests','drawingRefs','followUp','modificationConfirmation','confirmationCapacity']}
 });
 export function applyFireCertificateTemplate(draft, kind) {
-  const template = Object.hasOwn(FIRE_CERTIFICATE_TEMPLATES, kind) ? FIRE_CERTIFICATE_TEMPLATES[kind] : null;
+  const service = maintenanceTemplate(kind);
+  const template = service || (Object.hasOwn(FIRE_CERTIFICATE_TEMPLATES, kind) ? FIRE_CERTIFICATE_TEMPLATES[kind] : null);
   const fields = {...draft.fields};
   if (fields.certificateKind !== kind) for (let i=0;i<29;i++) fields['fireCheck'+i]='';
   if (!template) return {...draft, fields:{...fields, certificateKind:''}, review:null};
+  if (service) return {...draft, fields:{...fields, certificateKind:kind, title:service.title, standard:fields.standard || service.basis || '',
+    declaration:'I confirm that this record describes the inspection and servicing actually carried out, its findings and limitations, and the condition in which the system was left. This declaration covers only the recorded visit and does not certify the whole installation.'}, review:null};
   return {...draft, fields:{...fields, certificateKind:kind, title:template.title, standard:'BS 5839-1:2025', declaration:'I confirm the recorded work and evidence within the stated scope, subject to the recorded variations and limitations. No unrecorded test or approval is implied.'}, review:null};
 }
 
@@ -268,7 +275,7 @@ function fingerprint(draft, evidence) {
   // Detects stale reviews; this is not a digital signature or an identity proof.
   return `review-v1-${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
 }
-export function createCertificateDraft(job, site = null, drawing = null) {
+export function createCertificateDraft(job, site = null, drawing = null, assignedKind = '') {
   const saved = collection(job); if (saved.draft) return clone(saved.draft);
   job = effectiveJob(job, site);
   const stamp = now(), details = job.workflow?.details || {}, maintenance = job.fireMaintenance?.fields || {}, checklist = job.checklist?.fields || {};
@@ -282,11 +289,17 @@ export function createCertificateDraft(job, site = null, drawing = null) {
     clientName: details.client || '', clientContact: details.contactName || '', clientEmail: details.contactEmail || '', clientPhone: details.contactPhone || '',
     companyName: maintenance.company || checklist.company || '', engineerName: maintenance.engineer || checklist.engineer || job.engineer || '',
     scope: maintenance.scope || checklist.scope || job.scope || details.description || '',
-    workDescription: '', limitations: maintenance.limitations || checklist.limitations || '', outcome: maintenance.conditionLeft || checklist.conditionLeft || '',
+    workDescription: assignedKind === 'fire-servicing' ? maintenanceAnswerText(job.fireMaintenance) : '', limitations: maintenance.limitations || checklist.limitations || '', outcome: maintenance.conditionLeft || checklist.conditionLeft || '',
     standard: maintenance.standard || checklist.standard || '',
+    ...(assignedKind === 'fire-servicing' ? {handover: [maintenance.notifiedTo, maintenance.notificationDetails].filter(Boolean).join(' · '), followUp: [maintenance.nextActions, maintenance.nextDueDate ? 'Next visit due: '+maintenance.nextDueDate : ''].filter(Boolean).join('\n')} : {}),
     declaration: 'I confirm that this certificate accurately records the work, findings, outcome and limitations stated above, based on the supporting visit records. My declaration is limited to the stated scope.',
   });
-  return draftRecord({ id: crypto.randomUUID(), revisionOf: null, createdAt: stamp, updatedAt: stamp, fields: values, review: null });
+  const draft = draftRecord({ id: crypto.randomUUID(), revisionOf: null, createdAt: stamp, updatedAt: stamp, fields: values, review: null });
+  return assignedKind ? applyFireCertificateTemplate(draft, assignedKind) : draft;
+}
+function maintenanceAnswerText(record) {
+  const tested = record?.systemAnswers?.['areas-devices-tested']?.value;
+  return typeof tested === 'string' ? tested : '';
 }
 export function saveCertificateDraft(job, draft) {
   const saved = collection(job), checked = draftRecord(draft);
@@ -302,6 +315,33 @@ export function certificateReadiness(job, draft, site = null, drawing = null) {
   if (template) for (const key of [...template.fields, 'standard']) if (!checked.fields[key]?.trim()) missing.push(CERTIFICATE_FIELDS.find(field => field.key === key).label);
   if (saved.issued.some(record => record.fields.number.toLocaleLowerCase() === checked.fields.number.toLocaleLowerCase())) missing.push('A new, unique certificate number');
   const warnings = [];
+  const kind = checked.fields.certificateKind;
+  if (maintenanceTemplate(kind) && maintenanceCertificateKind(evidence.job) !== kind)
+    missing.push('A matching maintenance job type and discipline');
+  if (maintenanceTemplate(kind)?.checks?.some((_, index) => ['Issue', 'Not tested'].includes((checked.fields['fireCheck'+index] || '').split('\n', 1)[0]))) {
+    if (!checked.fields.handover) missing.push('Person informed / handover');
+    if (!checked.fields.followUp) missing.push('Follow-up action / proposed return');
+    warnings.push('Some checks found an issue or were not tested. The visit record must not imply a satisfactory result for those checks.');
+  }
+  if (kind === 'fire-servicing') {
+    const savedFire = job.fireMaintenance;
+    const answers = [...Object.values(savedFire?.systemAnswers || {}), ...(savedFire?.equipment || []).flatMap(item => Object.values(item.answers || {}))];
+    const documented = answers.filter(answer => answer.value !== null && answer.value !== undefined);
+    const drawingId = evidence.drawing?.id ?? null;
+    const drawingRevision = evidence.drawing ? String(evidence.drawing.revision ?? '') : '';
+    if (!savedFire || !documented.length) missing.push('Saved Fire maintenance questions for this visit');
+    else if (savedFire.drawingId !== drawingId || savedFire.drawingRevision !== drawingRevision)
+      missing.push('Review and re-save Fire maintenance questions for the current drawing revision');
+    if (documented.length < answers.length) warnings.push('Some maintenance answers are not recorded. Confirm whether they were outside the visit scope and document those limitations.');
+    if (documented.some(answer => ['Fail', 'Not tested'].includes(answer.value))) {
+      warnings.push('The fire maintenance record includes failed or untested checks. Record the fault or limitation, who was informed, and the agreed follow-up.');
+      if (!checked.fields.handover && !savedFire?.fields?.notifiedTo) missing.push('Person informed / handover');
+      if (!checked.fields.followUp && !savedFire?.fields?.nextActions) missing.push('Follow-up action / proposed return');
+    }
+    if (savedFire?.fields?.visitDate && checked.fields.visitDate !== savedFire.fields.visitDate)
+      missing.push('Visit date matching the saved Fire maintenance record');
+    if (!checked.fields.standard) missing.push('Applicable fire standard and edition');
+  }
   const results = job.results || [];
   const count = state => results.filter(result => result.state === state).length;
   if (count('Not tested')) warnings.push(`${count('Not tested')} device result(s) remain Not tested. State the untested scope and limitations; issuing does not pass them.`);

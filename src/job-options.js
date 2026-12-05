@@ -1,3 +1,5 @@
+import { maintenanceCertificateKind } from './maintenance-certificates.js';
+
 /** Shared choices for creating and editing a visit; drawing discipline stays separate. */
 export const DISCIPLINES = ["Fire", "Security", "Intruder", "CCTV", "Access control", "Custom"];
 export const JOB_TYPES = ["Maintenance", "Small works", "Install", "Take over visit", "Call out", "Custom"];
@@ -45,7 +47,7 @@ export function validateFireSmallWorksType(value) {
 
 export function jobFormRoute(job) {
   if (job.workType === 'Fire alarm maintenance' && (!job.discipline || job.discipline === 'Fire')) return 'maintenance';
-  if (job.discipline !== 'Fire') return 'general';
+  if (job.discipline !== 'Fire') return maintenanceCertificateKind(job) || 'general';
   if (job.workType === 'Maintenance') return 'maintenance';
   if (job.workType !== 'Small works') return 'general';
   return typeof job.fireSmallWorksType === 'string' && Object.hasOwn(FIRE_SMALL_WORKS_TYPES, job.fireSmallWorksType) ? job.fireSmallWorksType : 'choose-small-works';

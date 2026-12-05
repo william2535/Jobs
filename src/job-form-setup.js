@@ -1,3 +1,4 @@
+import { maintenanceTemplate } from './maintenance-certificates.js';
 import { DISCIPLINES, JOB_TYPES, LEGACY_JOB_TYPES, FIRE_SMALL_WORKS_TYPES, jobFormRoute, validateJobClassification, validateFireSmallWorksType } from './job-options.js';
 
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[c]);
@@ -35,7 +36,7 @@ export function renderJobFormSetup(job, onChange, { smallWorksOnly = false } = {
       general: workType === 'Call out' ? 'Use the job report for this visit.' : 'Job reports and available forms are in Finalisation.',
     };
     const route = jobFormRoute(selected);
-    preview.textContent = labels[route];
+    preview.textContent = labels[route] || `Assigned: ${maintenanceTemplate(route).title}.`;
     const save = root.querySelector('[data-save-scope]');
     if (save) save.disabled = !fireSmallWorksType || fireSmallWorksType === job.fireSmallWorksType;
     try {

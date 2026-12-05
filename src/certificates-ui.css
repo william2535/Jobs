@@ -73,3 +73,13 @@
 .job-form-choices label input { width: auto; }
 .certificate-quick-choices button { min-width: 55px; min-height: 44px; }
 .certificate-quick-choices button[aria-pressed="true"] { background: #175d9f; color: #fff; border-color: #175d9f; }
+
+.certificate-visit-check { border-top: 1px solid var(--line); padding: 12px 0; }
+.certificate-visit-check > p { margin: 0 0 8px; }
+.certificate-visit-check [data-fire-answer] { margin: 6px 0; color: var(--muted); font-size: .875rem; }
+.certificate-visit-check details { padding: 0; }
+.certificate-visit-check summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); cursor: pointer; }
+.certificate-visit-check textarea { box-sizing: border-box; width: 100%; }
+.certificate-check-progress { font-weight: 700; margin: 0 0 6px; }
+.certificate-field-shortcuts { display: flex; flex-wrap: wrap; gap: 7px; }
+.certificate-field-shortcuts button { min-height: 44px; font-size: .875rem; }

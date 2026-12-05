@@ -18,6 +18,7 @@ import "./mobile-shell.css";
 import "./job-fields.css";
 import "./site-profile.css";
 import { renderSiteProfile, validateSiteProfile } from "./site-profile.js";
+import { maintenanceCertificateKind, maintenanceTemplate } from "./maintenance-certificates.js";
 import { DISCIPLINES, JOB_TYPES, disciplineLabel, jobTypeLabel, jobFormRoute } from "./job-options.js";
 import "./job-create.css";
 import "./job-checklist.css";
@@ -1031,7 +1032,7 @@ function render() {
   if (page === "job" && rawJob && !draftJob && $("#certificates-root")) {
     $("#certificates-root").append(renderCertificates({
       job: rawJob, site: s || null, drawing: drawingOf(s, j) || null,
-      assignedKind: jobFormRoute(j) === "modification" ? "modification" : "",
+      assignedKind: maintenanceCertificateKind(j) || (jobFormRoute(j) === "modification" ? "modification" : ""),
       onDirty: markDirty,
       onSave: updated => saveJob(updated),
       onPrint: certificate => runTask(async () => {
@@ -1226,20 +1227,21 @@ function workControl(job) {
 function finalisationView(job) {
   const route = jobFormRoute(job);
   const maintenance = route === "maintenance" || !!job.fireMaintenance;
-  const title = route === "maintenance" ? "Fire maintenance form" : route === "repair" ? "Fire alarm remedial works record" : "Job report";
-  const reportActions = `${button("Print report", "print", maintenance ? "" : "primary")}${button("Export job", "export")}`;
+  const service = maintenanceTemplate(maintenanceCertificateKind(job));
+  const title = service ? (route === "maintenance" ? "Fire maintenance form" : service.shortTitle) : route === "repair" ? "Fire alarm remedial works record" : "Job report";
+  const reportActions = `${button(service && route !== "maintenance" ? "Print supporting job report" : "Print report", "print", service || maintenance ? "" : "primary")}${button("Export job", "export")}`;
   const certificate = '<div id="certificates-root"></div>';
   const hasCertificates = !!(job.certificates?.draft || job.certificates?.issued?.length);
-  const certificateArea = (route === "general" && job.workType !== "Call out") || route === "modification" || hasCertificates
+  const certificateArea = !service && ((route === "general" && job.workType !== "Call out") || route === "modification" || hasCertificates)
     ? certificate : "";
   const scope = route === "choose-small-works" ? '<div id="job-form-setup-root"></div>'
     : ["repair", "modification"].includes(route) ? '<details class="job-form-scope"><summary>Change small works scope</summary><div id="job-form-setup-root"></div></details>' : "";
-  return `<section class="finalisation-actions"><div><span class="eyebrow">FINALISATION</span><h1>${title}</h1><p>${route === "maintenance" ? "Fill in the maintenance checks once. Saved answers, readings and job evidence appear in the report." : route === "repair" ? "Use the saved work, notes and test results to document the repair. No certificate is assigned." : "Prepared from your saved notes, pictures and recorded work."}</p></div><div class="actions">${maintenance ? button("Maintenance questions", "tab:Maintenance", "primary") : ""}${route === "repair" ? button("Record work", "tab:Work") : ""}${reportActions}</div></section>${scope}${certificateArea}<div id="job-report-root" class="job-report-preview panel"></div>`;
+  return `<section class="finalisation-actions"><div><span class="eyebrow">FINALISATION</span><h1>${title}</h1><p>${route === "maintenance" ? "Fill in the maintenance checks once. Saved answers, readings and job evidence appear in the report." : route === "repair" ? "Use the saved work, notes and test results to document the repair. No certificate is assigned." : service ? "Complete quick checks and review a customer visit record. Your notes and asset evidence stay attached." : "Prepared from your saved notes, pictures and recorded work."}</p></div><div class="actions">${maintenance ? button("Maintenance questions", "tab:Maintenance", "primary") : ""}${service ? button(route === "maintenance" ? "Inspection & servicing certificate" : "Maintenance visit record", "tab:Certificate", route === "maintenance" ? "" : "primary") : ""}${route === "repair" ? button("Record work", "tab:Work") : ""}${reportActions}</div></section>${scope}${certificateArea}<div id="job-report-root" class="job-report-preview panel"></div>`;
 }
 function jobView(j, s) {
   if (!j) return "";
   const d = drawingOf(s, j);
-  const mainSection = ["Assets", "Plan", "Devices", "Results"].includes(tab) ? "Assets" : ["Finalisation", "Checklist", "Maintenance", "Visit records"].includes(tab) ? "Finalisation" : "Notes";
+  const mainSection = ["Assets", "Plan", "Devices", "Results"].includes(tab) ? "Assets" : ["Finalisation", "Checklist", "Maintenance", "Certificate", "Visit records"].includes(tab) ? "Finalisation" : "Notes";
   const primary = `<nav class="job-main-nav quick-job-nav" aria-label="Job workflow">${["Notes", "Assets", "Finalisation"].map(label => button(label, "tab:" + label, label === mainSection ? "active" : "")).join("")}</nav>`;
   const top = `<div class="quick-job-top">${button("‹ Home", "home", "text-button job-home-link")}<button class="job-settings-icon" data-action="job-settings:${esc(j.id)}" aria-label="Job settings" title="Job settings">${settingsIcon}</button></div>`;
   let content;
@@ -1249,6 +1251,7 @@ function jobView(j, s) {
   else if (tab === "Finalisation") content = draftJob
     ? `<section class="panel"><h1>Finalisation</h1><p>Save your job to prepare its report.</p>${button("Return to notes", "tab:Notes", "primary")}</section>`
     : finalisationView(j);
+  else if (tab === "Certificate" && !draftJob) content = `<div class="quick-section-title">${button("Back to finalisation", "tab:Finalisation", "text-button")}${jobFormRoute(j) === "maintenance" ? button("Maintenance questions", "tab:Maintenance", "text-button") : ""}</div><div id="certificates-root"></div>`;
   else if (tab === "Maintenance" && !draftJob) content = `<div class="quick-section-title">${button("Back to report", "tab:Finalisation", "text-button")}</div><div id="fire-maintenance-root"></div>`;
   else if (["Job details", "Work", "Products", "POs", "Visit records"].includes(tab)) content = `<div class="quick-section-title"><h1>${esc(tab === "Job details" ? "Details" : tab)}</h1>${button("Settings & tools", "job-settings:" + j.id, "text-button")}</div><div id="workflow-root"></div>`;
   else if (tab === "Checklist" && s) content = '<div id="checklist-root"></div>';

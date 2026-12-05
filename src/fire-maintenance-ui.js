@@ -1,6 +1,7 @@
 /** Engineer-entered maintenance evidence. Saving never changes device results. */
 import {
   FIRE_SYSTEM_QUESTIONS,
+  FIRE_ANNUAL_QUESTIONS,
   FIRE_EQUIPMENT_TEMPLATES,
   createFireMaintenanceDraft,
   createFireMaintenanceEquipment,
@@ -13,10 +14,14 @@ const detailsFields = [
   ['engineer', 'Engineer', 'text'],
   ['company', 'Company', 'text'],
   ['serviceInterval', 'Service interval', 'text'],
+  ['nextDueDate', 'Next visit due (if known)', 'date'],
   ['standard', 'Applicable standard and edition', 'text'],
   ['scope', 'Scope of maintenance', 'textarea'],
-  ['limitations', 'Limitations / variations', 'textarea'],
+  ['limitations', 'Limitations / exclusions', 'textarea'],
+  ['agreedVariations', 'Agreed variations and logbook reference (if any)', 'textarea'],
   ['conditionLeft', 'Condition left', 'textarea'],
+  ['notifiedTo', 'Who was informed (name or role)', 'text'],
+  ['notificationDetails', 'What was reported, when and any reference', 'textarea'],
   ['nextActions', 'Next actions / recommendations', 'textarea'],
   ['engineerName', 'Engineer acknowledgement name', 'text'],
   ['engineerDate', 'Engineer acknowledgement date', 'date'],
@@ -27,6 +32,8 @@ const hasValue = answer => answer.value !== null && answer.value !== undefined &
 const needsReason = (question, answer) => (question.explanationRequiredFor || []).includes(answer.value);
 const resultLabel = value => value === 'N/A' ? 'Not applicable' : value;
 const countRecorded = answers => Object.values(answers).filter(hasValue).length;
+const routineQuestions = FIRE_SYSTEM_QUESTIONS.filter(question => !FIRE_ANNUAL_QUESTIONS.includes(question));
+const selectAnswers = (answers, questions) => Object.fromEntries(questions.map(({ id }) => [id, answers[id]]));
 const equipmentKind = template => template.id === 'fire-panel' ? 'panel' : 'battery';
 const assetLabel = asset => [asset.reference, asset.typeName || asset.type].filter(Boolean).join(' · ') || asset.id;
 
@@ -56,7 +63,10 @@ export function renderFireMaintenance({ job, site, drawing, onSave, onDirty = ()
     const output = root.querySelector('.fire-maintenance-progress');
     if (output) output.textContent = `${status.recorded} / ${status.total} recorded`;
     root.querySelectorAll('[data-group-progress]').forEach(output => {
-      const answers = output.dataset.groupProgress === 'site' ? draft.systemAnswers : draft.equipment.find(item => item.id === output.dataset.groupProgress)?.answers;
+      const id = output.dataset.groupProgress;
+      const answers = id === 'site' ? selectAnswers(draft.systemAnswers, routineQuestions)
+        : id === 'annual' ? selectAnswers(draft.systemAnswers, FIRE_ANNUAL_QUESTIONS)
+        : draft.equipment.find(item => item.id === id)?.answers;
       if (answers) output.textContent = `${countRecorded(answers)} / ${Object.keys(answers).length}`;
     });
   }
@@ -95,6 +105,10 @@ export function renderFireMaintenance({ job, site, drawing, onSave, onDirty = ()
   function reportDetailsMarkup() {
     return `<details class="fire-maintenance-section" data-section-id="report-details"${openSections.has('report-details') ? ' open' : ''}><summary>Visit / report details</summary><div class="fire-maintenance-section-body"><div class="fire-maintenance-details-grid">${detailsFields.map(([key, label, type]) => `<label${type === 'textarea' ? ' class="fire-maintenance-wide"' : ''}>${esc(label)}${type === 'textarea' ? `<textarea data-report-field="${key}" aria-label="${esc(label)}" maxlength="10000" rows="2">${esc(draft.fields[key])}</textarea>` : `<input data-report-field="${key}" aria-label="${esc(label)}" type="${type}" maxlength="10000" value="${esc(draft.fields[key])}">`}</label>`).join('')}</div><p class="fire-maintenance-help">Acknowledgement names are typed records. They are not digital signatures.</p></div></details>`;
   }
+  function systemSection(id, kind, label, questions, help = '') {
+    const recorded = countRecorded(selectAnswers(draft.systemAnswers, questions));
+    return `<details class="fire-maintenance-section" data-section-id="${id}" data-check-kind="${kind}"${openSections.has(id) ? ' open' : ''}><summary>${label} <small data-group-progress="${kind}">${recorded} / ${questions.length}</small></summary><div class="fire-maintenance-section-body">${help ? `<p class="fire-maintenance-help">${esc(help)}</p>` : ''}<div class="fire-check-grid">${questions.map(question => questionMarkup(question, draft.systemAnswers[question.id])).join('')}</div></div></details>`;
+  }
   function lock(value) {
     root.querySelector('fieldset').disabled = value;
     root.querySelector('fieldset').inert = value;
@@ -115,7 +129,7 @@ export function renderFireMaintenance({ job, site, drawing, onSave, onDirty = ()
   function render() {
     if (disposed) return;
     const status = progress();
-    root.innerHTML = `<div class="fire-maintenance-heading"><div><h2>Fire maintenance</h2><p>${esc(site?.name || 'This visit')} · Record the checks you carried out.</p></div><span class="fire-maintenance-progress">${status.recorded} / ${status.total} recorded</span></div><div class="fire-maintenance-error notice error" role="alert" hidden></div><form class="fire-maintenance-form" data-fire-maintenance-form data-dirty="${dirty}" novalidate><fieldset class="fire-maintenance-fieldset"><legend class="sr-only">Fire maintenance questions</legend><details class="fire-maintenance-section" data-section-id="site-checks" data-check-kind="site"${openSections.has('site-checks') ? ' open' : ''}><summary>Site checks <small data-group-progress="site">${countRecorded(draft.systemAnswers)} / ${FIRE_SYSTEM_QUESTIONS.length}</small></summary><div class="fire-maintenance-section-body"><div class="fire-check-grid">${FIRE_SYSTEM_QUESTIONS.map(question => questionMarkup(question, draft.systemAnswers[question.id])).join('')}</div></div></details>${FIRE_EQUIPMENT_TEMPLATES.map(template => `<section class="fire-maintenance-section"><div class="fire-maintenance-section-body"><div class="fire-maintenance-section-head"><h3>${template.id === 'fire-panel' ? 'Panel checks' : 'Battery checks'}</h3><button type="button" data-add-equipment="${esc(template.id)}">${template.id === 'fire-panel' ? 'Add panel checks' : 'Add battery checks'}</button></div>${pickerMarkup(template)}${draft.equipment.filter(item => item.templateId === template.id).map(equipmentMarkup).join('') || '<p class="fire-maintenance-empty">No equipment checks added for this visit.</p>'}</div></section>`).join('')}${reportDetailsMarkup()}<div class="fire-maintenance-save-bar"><span class="fire-maintenance-save-state" role="status">${dirty ? 'Unsaved maintenance changes' : currentJob.fireMaintenance?.drawingId === draft.drawingId ? `Revision ${currentJob.fireMaintenance.revision} saved on this device` : 'Save when ready'}</span><button type="submit" class="primary">Save maintenance</button></div></fieldset></form>`;
+    root.innerHTML = `<div class="fire-maintenance-heading"><div><h2>Fire maintenance</h2><p>${esc(site?.name || 'This visit')} · Record the checks you carried out. For UK non-domestic visits, check the scope against BS 5839-1:2025 and your servicing procedures.</p></div><span class="fire-maintenance-progress">${status.recorded} / ${status.total} recorded</span></div><div class="fire-maintenance-error notice error" role="alert" hidden></div><form class="fire-maintenance-form" data-fire-maintenance-form data-dirty="${dirty}" novalidate><fieldset class="fire-maintenance-fieldset"><legend class="sr-only">Fire maintenance questions</legend>${systemSection('site-checks', 'site', 'Site checks', routineQuestions)}${systemSection('annual-checks', 'annual', '12-month programme checks', FIRE_ANNUAL_QUESTIONS, 'Record only the items assessed during this visit. These checks do not confirm completion of the whole 12-month programme.')}${FIRE_EQUIPMENT_TEMPLATES.map(template => `<section class="fire-maintenance-section"><div class="fire-maintenance-section-body"><div class="fire-maintenance-section-head"><h3>${template.id === 'fire-panel' ? 'Panel checks' : 'Battery checks'}</h3><button type="button" data-add-equipment="${esc(template.id)}">${template.id === 'fire-panel' ? 'Add panel checks' : 'Add battery checks'}</button></div>${pickerMarkup(template)}${draft.equipment.filter(item => item.templateId === template.id).map(equipmentMarkup).join('') || '<p class="fire-maintenance-empty">No equipment checks added for this visit.</p>'}</div></section>`).join('')}${reportDetailsMarkup()}<div class="fire-maintenance-save-bar"><span class="fire-maintenance-save-state" role="status">${dirty ? 'Unsaved maintenance changes' : currentJob.fireMaintenance?.drawingId === draft.drawingId ? `Revision ${currentJob.fireMaintenance.revision} saved on this device` : 'Save when ready'}</span><button type="submit" class="primary">Save maintenance</button></div></fieldset></form>`;
     const form = root.querySelector('form');
     root.querySelectorAll('.fire-check-item').forEach(row => {
       const { question, answer } = answerFor(row);

@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  FIRE_SYSTEM_QUESTIONS, FIRE_EQUIPMENT_TEMPLATES, isFireMaintenanceJob,
+  FIRE_SYSTEM_QUESTIONS, FIRE_EQUIPMENT_TEMPLATES, FIRE_ANNUAL_QUESTIONS, fireMaintenanceTemplate, isFireMaintenanceJob,
   createFireMaintenanceDraft, createFireMaintenanceEquipment, saveFireMaintenance, validateFireMaintenance,
 } from '../src/fire-maintenance.js';
+import { renderFireMaintenance } from '../src/fire-maintenance-ui.js';
+import { renderServiceReport } from '../src/service-report.js';
+import { installToolboxDOM, mountToolbox, click, field, submit, until } from './helpers/toolbox-dom.js';
 import { createQuickJob, newSite } from '../src/model.js';
 import { addJobAsset } from '../src/asset-library.js';
 import { createJobPackage, importJobPackage, validateJobPackage } from '../src/packages.js';
@@ -22,9 +25,11 @@ function fixture() {
 test('maintenance templates provide actual questions, units and explicit Not recorded defaults', () => {
   const { job, drawing } = fixture();
   const before = structuredClone(job), draft = createFireMaintenanceDraft(job, drawing);
-  assert.equal(FIRE_SYSTEM_QUESTIONS.length, 8);
-  assert.equal(FIRE_EQUIPMENT_TEMPLATES.find(item => item.id === 'fire-panel').questions.length, 7);
-  assert.equal(FIRE_EQUIPMENT_TEMPLATES.find(item => item.id === 'battery').questions.length, 6);
+  assert.equal(draft.templateVersion, 2);
+  for (const key of ['arc-fire-receipt', 'arc-fault-receipt', 'visit-handback', ...FIRE_ANNUAL_QUESTIONS.map(q => q.id)])
+    assert.ok(FIRE_SYSTEM_QUESTIONS.some(item => item.id === key && item.options.includes('Not tested')));
+  assert.ok(FIRE_EQUIPMENT_TEMPLATES.find(item => item.id === 'fire-panel').questions.some(item => item.id === 'panel-clock'));
+  assert.ok(FIRE_EQUIPMENT_TEMPLATES.find(item => item.id === 'battery').questions.some(item => item.id === 'battery-install-date'));
   assert.ok(Object.values(draft.systemAnswers).every(answer => answer.value === null && answer.notes === ''));
   assert.deepEqual(draft.equipment, []);
   assert.equal(draft.fields.engineer, job.engineer);
@@ -92,9 +97,9 @@ test('partial saving preserves numeric zero and manual equipment without passing
   assert.ok(job.results.every(result => result.state === 'Not tested'));
 });
 
-test('Fail and N/A need notes; invalid answers, dates, numeric counts and unknown data reject', () => {
+test('Fail, Not tested and N/A need notes; invalid answers, dates, numeric counts and unknown data reject', () => {
   const { job, drawing } = fixture();
-  for (const value of ['Fail', 'N/A']) {
+  for (const value of ['Fail', 'Not tested', 'N/A']) {
     const draft = createFireMaintenanceDraft(job, drawing);
     draft.systemAnswers['logbook-updated'].value = value;
     assert.throws(() => saveFireMaintenance(job, draft, drawing), /Explain/);
@@ -104,6 +109,8 @@ test('Fail and N/A need notes; invalid answers, dates, numeric counts and unknow
   const saved = saveFireMaintenance(job, createFireMaintenanceDraft(job, drawing), drawing);
   for (const mutate of [
     value => value.version = 2,
+    value => value.templateVersion = 99,
+    value => delete value.templateVersion,
     value => value.certified = true,
     value => value.systemAnswers['mcp-siting'].value = 'Automatically passed',
     value => value.systemAnswers['false-alarms-12-months'].value = -1,
@@ -114,6 +121,7 @@ test('Fail and N/A need notes; invalid answers, dates, numeric counts and unknow
     value => delete value.systemAnswers['areas-devices-tested'],
     value => value.fields.visitDate = '2026-02-30',
     value => value.fields.engineerDate = 'today',
+    value => value.fields.nextDueDate = '2026-02-30',
     value => value.savedAt = '2026-02-30T12:00:00Z',
   ]) {
     const invalid = structuredClone(saved); mutate(invalid);
@@ -250,4 +258,87 @@ test('history limits reject further changes without discarding any saved record'
   draft.fields.nextActions = 'Additional recorded action';
   assert.throws(() => saveFireMaintenance(job, draft, drawing), /at most 100/);
   assert.deepEqual(job, before);
+});
+
+function asLegacy(snapshot) {
+  const schema = fireMaintenanceTemplate(1);
+  const take = (source, keys) => Object.fromEntries(keys.map(key => [key, source[key]]));
+  return {
+    ...structuredClone(snapshot), templateVersion: 1,
+    fields: take(snapshot.fields, schema.fields),
+    systemAnswers: take(snapshot.systemAnswers, schema.systemQuestions.map(q => q.id)),
+    equipment: snapshot.equipment.map(item => ({
+      ...item, answers: take(item.answers, schema.equipmentTemplates.find(t => t.id === item.templateId).questions.map(q => q.id)),
+    })),
+  };
+}
+
+test('v1 imported records upgrade only the editable copy and retain unchanged v1 history and scope', async () => {
+  const job = createQuickJob(null, { discipline: 'Fire', workType: 'Maintenance' });
+  const draft = createFireMaintenanceDraft(job);
+  draft.systemAnswers['mcp-siting'] = { value: 'Pass', notes: 'Original evidence' };
+  draft.fields.limitations = 'Legacy field containing both a limitation and a variation';
+  const panel = createFireMaintenanceEquipment('fire-panel');
+  panel.label = 'Demo panel';
+  panel.answers['panel-alarm-current'] = { value: 0, notes: '' };
+  draft.equipment.push(panel);
+  const legacy = asLegacy(saveFireMaintenance(job, draft));
+  job.fireMaintenance = legacy;
+  assert.deepEqual(validateFireMaintenance(legacy), legacy);
+  const file = await createJobPackage(null, job);
+  assert.deepEqual(validateJobPackage(file).job.fireMaintenance, legacy);
+
+  const edited = createFireMaintenanceDraft(job);
+  assert.equal(edited.templateVersion, 2);
+  assert.equal(edited.systemAnswers['mcp-siting'].value, 'Pass');
+  assert.equal(edited.equipment[0].answers['panel-alarm-current'].value, 0);
+  assert.equal(edited.equipment[0].answers['panel-clock'].value, null);
+  assert.deepEqual(edited.systemAnswers['arc-fire-receipt'], { value: null, notes: '' });
+  assert.equal(edited.fields.limitations, legacy.fields.limitations);
+  assert.equal(edited.fields.agreedVariations, '');
+  assert.equal(edited.fields.nextDueDate, '');
+  assert.equal(legacy.systemAnswers['arc-fire-receipt'], undefined);
+  edited.systemAnswers['arc-fault-receipt'] = { value: 'Not tested', notes: 'No verified signal receipt in the visit scope.' };
+
+  const saved = saveFireMaintenance(job, edited);
+  const { version, id, history, ...oldSnapshot } = legacy;
+  assert.deepEqual(saved.history[0], oldSnapshot);
+  job.fireMaintenance = saved;
+  const imported = await importJobPackage({ sites: [], jobs: [] }, await createJobPackage(null, job));
+  assert.deepEqual(imported.job.fireMaintenance, saved);
+});
+
+test('annual checks and handover are recorded explicitly, and reports do not rewrite older layouts', async t => {
+  const window = installToolboxDOM(t);
+  if (!Object.getOwnPropertyDescriptor(window.HTMLTableSectionElement.prototype, 'rows'))
+    Object.defineProperty(window.HTMLTableSectionElement.prototype, 'rows', { configurable: true, get() { return this.querySelectorAll(':scope > tr'); } });
+  const job = createQuickJob(null, { discipline: 'Fire', workType: 'Maintenance' });
+  job.fireMaintenance = asLegacy(saveFireMaintenance(job, createFireMaintenanceDraft(job)));
+  let saved = null;
+  const root = mountToolbox(t, renderFireMaintenance({ job, onSave: async value => { saved = value; return true; } }));
+  const annual = root.querySelector('[data-section-id="annual-checks"]');
+  assert.equal(annual.open, false);
+  annual.open = true;
+  const selector = '[data-check-id="annual-duct-smoke"]';
+  assert.equal(annual.querySelectorAll(`${selector} [aria-pressed="true"]`).length, 0);
+  click(root, `${selector} [data-result-value="Not tested"]`);
+  const notes = annual.querySelector(`${selector} textarea`);
+  assert.equal(notes.required, true);
+  field(root, `${selector} textarea`, 'Not due on this visit; recorded on the programme.');
+  field(root, '[data-report-field="notifiedTo"]', 'Duty manager');
+  field(root, '[data-report-field="nextDueDate"]', '2027-02-15');
+  submit(root, 'form');
+  await until(() => saved !== null);
+  assert.equal(saved.systemAnswers['annual-duct-smoke'].value, 'Not tested');
+  assert.equal(saved.fields.notifiedTo, 'Duty manager');
+  assert.equal(saved.fields.nextDueDate, '2027-02-15');
+
+  const report = renderServiceReport({ job: { ...job, fireMaintenance: saved } });
+  assert.match(report.textContent, /Duty manager/);
+  assert.match(report.textContent, /Not due on this visit/);
+  assert.match(report.textContent, /2027-02-15/);
+  const earlier = report.querySelector('.service-report-archived .service-report-saved-maintenance');
+  assert.ok(earlier);
+  assert.doesNotMatch(earlier.textContent, /duct smoke|ARC confirm|Duty manager/);
+  assert.equal(window.document.querySelector('[data-check-id="arc-fault-receipt"] [aria-pressed="true"]'), null);
 });

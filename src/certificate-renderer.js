@@ -1,5 +1,6 @@
 /** Render only the supplied frozen snapshot; never read current application state. */
 import { FIRE_CHECKLISTS, FIRE_CERTIFICATE_TEMPLATES, CERTIFICATE_FIELDS } from './certificates.js';
+import { maintenanceTemplate } from './maintenance-certificates.js';
 import { renderServiceReport } from './service-report.js';
 
 const el = (tag, className = '', text) => { const node = document.createElement(tag); node.className = className; if (text !== undefined) node.textContent = String(text ?? ''); return node; };
@@ -37,10 +38,10 @@ function fireEvidence(parent,f) {
 }
 export function renderCertificate({ certificate, includeEvidence = true }) {
   if (!certificate?.fields || !certificate?.evidence?.job) throw Error('Choose a saved certificate snapshot.');
-  const { fields: f, evidence } = certificate, root = el('article', 'service-report certificate-document');
+  const { fields: f, evidence } = certificate, service = maintenanceTemplate(f.certificateKind), visitRecord = !!service?.checks, root = el('article', 'service-report certificate-document');
   root.dataset.certificateId = certificate.id;
   const cover = el('section', 'service-report-cover certificate-cover'), header = el('header', 'service-report-header'), title = el('div');
-  title.append(el('span', 'service-report-draft-badge certificate-state', certificate.draft ? 'Draft certificate — not issued' : 'Issued certificate'), el('h1', '', f.title || 'Visit certificate'));
+  title.append(el('span', 'service-report-draft-badge certificate-state', visitRecord ? certificate.draft ? 'Draft visit record — not issued' : 'Issued visit record' : certificate.draft ? 'Draft certificate — not issued' : 'Issued certificate'), el('h1', '', f.title || 'Visit certificate'));
   header.append(title, el('span', 'service-report-brand', f.companyName || 'JOBS')); cover.append(header);
   metadata(cover, [['Certificate number', f.number], ['Issue date', f.issueDate], ['Visit / work date', f.visitDate], ['Discipline', f.discipline], ['Visit / work type', f.jobType], ['System / equipment', f.system]]);
   const customer = el('section', 'service-report-section'); customer.append(el('h2', '', 'Site and customer'));
@@ -49,6 +50,17 @@ export function renderCertificate({ certificate, includeEvidence = true }) {
   metadata(issuer, [['Company', f.companyName], ['Address', f.companyAddress], ['Contact details', f.companyContact], ['Declaring engineer', f.engineerName]]); cover.append(issuer); root.append(cover);
   for (const [key, label] of [['scope', 'Agreed scope / work boundary'], ['workDescription', 'Work actually carried out'], ['findings', 'Findings / outstanding defects'], ['limitations', 'Limitations / exclusions'], ['outcome', 'Outcome / condition left'], ['standard', 'Recorded standard / edition']]) section(root, label, f[key]);
   fireEvidence(root,f);
+  if (service) {
+    if (service.checks) recordTable(root, 'Maintenance checks', ['Check','Result','Notes / evidence'], service.checks.map((label,i) => {
+      const [result,...notes] = (f['fireCheck'+i] || '').split('\n');
+      return [label,result==='N/A'?'Not applicable':result||'Not recorded',notes.join('\n')];
+    }));
+    section(root, 'Person informed / handover', f.handover);
+    section(root, 'Follow-up action / proposed return', f.followUp);
+    section(root, 'Scope of this record', visitRecord
+      ? 'Engineer’s maintenance visit record. This is not a scheme certificate of conformity or a declaration that the installation complies with a standard.'
+      : 'Non-domestic fire alarm inspection and servicing only. Prepared with reference to the BS 5839-1:2025 Annex G.6 model. The engineer must verify the scope and applicable requirements; this is not certification of the installation.');
+  }
   const declaration = el('section', 'service-report-section certificate-declaration'); declaration.append(el('h2', '', 'Engineer declaration'), el('p', '', f.declaration));
   metadata(declaration, [['Declared by', f.engineerName], ['Review recorded', certificate.reviewedAt], ['Issued', certificate.issuedAt]]);
   declaration.append(el('p', 'service-report-caption', 'The engineer name is a typed declaration record, not a cryptographic digital signature. This visit certificate applies only to the stated work and limitations. It is not a claim of third-party accreditation or a validated statutory / standards-specific form.'));
